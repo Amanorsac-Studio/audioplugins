@@ -102,28 +102,28 @@ const std::vector<FactoryPreset>& factoryPresets()
         auto add = [&b](const char* name, const char* category, std::vector<std::pair<const char*, float>> v)
         { b.push_back({ name, category, std::move(v) }); };
 
-        add("Ready To Sing", "General", {});
+        add("Ready To Sing", "General", { { "out_gain", 1.9f } });
 
         add("Glass Pop Lead", "Pop", { { "dyn_style", 3 }, { "comp", 55 }, { "color", 80 }, { "deess", 45 }, { "ds_focus", 7200 },
             { "tone_style", 2 }, { "low", -1.5f }, { "mid", -1 }, { "high", 2.5f }, { "air", 5 }, { "hp", 100 },
             { "space_style", 2 }, { "reverb", 16 }, { "verb_time", 1.6f }, { "delay", 14 }, { "dly_rate", 3 }, { "dly_feedback", 25 },
-            { "verb_duck", 40 }, { "dly_duck", 45 }, { "fx_style", 0 }, { "fx_amount", 25 } });
+            { "verb_duck", 40 }, { "dly_duck", 45 }, { "fx_style", 0 }, { "fx_amount", 25 }, { "out_gain", 6.3f } });
         add("Airy Chorus Stack", "Pop", { { "dyn_style", 0 }, { "comp", 45 }, { "deess", 50 },
             { "tone_style", 4 }, { "low", -3 }, { "mid", -2 }, { "high", 1 }, { "air", 7 }, { "hp", 140 },
             { "space_style", 1 }, { "reverb", 28 }, { "verb_time", 3.2f }, { "delay", 10 }, { "dly_rate", 2 }, { "dly_feedback", 35 },
-            { "verb_duck", 30 }, { "fx_style", 1 }, { "fx_amount", 35 }, { "fx_rate", 0.6f } });
+            { "verb_duck", 30 }, { "fx_style", 1 }, { "fx_amount", 35 }, { "fx_rate", 0.6f }, { "out_gain", 5.8f } });
         add("Intimate Verse", "Pop", { { "dyn_style", 0 }, { "comp", 35 }, { "color", 60 }, { "deess", 35 },
             { "tone_style", 1 }, { "low", 1 }, { "mid", -1.5f }, { "high", 1 }, { "air", 2 },
-            { "space_style", 0 }, { "reverb", 12 }, { "verb_time", 0.9f }, { "delay", 0 }, { "verb_duck", 20 } });
+            { "space_style", 0 }, { "reverb", 12 }, { "verb_time", 0.9f }, { "delay", 0 }, { "verb_duck", 20 }, { "out_gain", 1.8f } });
 
         add("Silk Runs", "R&B", { { "dyn_style", 0 }, { "comp", 50 }, { "color", 110 }, { "deess", 45 }, { "ds_focus", 6800 },
             { "tone_style", 4 }, { "low", -1 }, { "mid", -1 }, { "high", 1.5f }, { "air", 4 },
             { "space_style", 1 }, { "reverb", 24 }, { "verb_time", 2.8f }, { "delay", 18 }, { "dly_rate", 4 }, { "dly_feedback", 38 },
-            { "verb_duck", 35 }, { "dly_duck", 40 }, { "space_tone", -20 }, { "fx_style", 1 }, { "fx_amount", 15 }, { "fx_rate", 0.4f } });
+            { "verb_duck", 35 }, { "dly_duck", 40 }, { "space_tone", -20 }, { "fx_style", 1 }, { "fx_amount", 15 }, { "fx_rate", 0.4f }, { "out_gain", 4.2f } });
         add("Late Night Falsetto", "R&B", { { "dyn_style", 0 }, { "comp", 40 }, { "deess", 55 }, { "ds_focus", 8000 },
             { "tone_style", 4 }, { "low", -3 }, { "air", 6 }, { "hp", 150 },
             { "space_style", 4 }, { "reverb", 30 }, { "verb_time", 4.5f }, { "delay", 20 }, { "dly_rate", 1 }, { "dly_feedback", 45 },
-            { "verb_duck", 45 }, { "dly_duck", 50 }, { "space_tone", -30 }, { "fx_style", 4 }, { "fx_amount", 12 }, { "fx_rate", 0.5f } });
+            { "verb_duck", 45 }, { "dly_duck", 50 }, { "space_tone", -30 }, { "fx_style", 4 }, { "fx_amount", 12 }, { "fx_rate", 0.5f }, { "out_gain", 6.5f } });
         add("Neo Soul Warmth", "R&B", { { "dyn_style", 2 }, { "comp", 45 }, { "color", 150 },
             { "tone_style", 1 }, { "low", 2 }, { "high", -1 }, { "air", 1 }, { "lp", 14000 },
             { "space_style", 3 }, { "reverb", 18 }, { "verb_time", 1.8f }, { "delay", 10 }, { "dly_rate", 4 },
@@ -132,15 +132,15 @@ const std::vector<FactoryPreset>& factoryPresets()
         add("Hard Rap Upfront", "Hip-Hop", { { "dyn_style", 4 }, { "comp", 70 }, { "color", 120 }, { "deess", 50 }, { "gate", -50 },
             { "tone_style", 2 }, { "low", -3 }, { "mid", -1 }, { "high", 3 }, { "air", 3 }, { "hp", 120 },
             { "space_style", 0 }, { "reverb", 6 }, { "verb_time", 0.6f }, { "delay", 8 }, { "dly_rate", 3 }, { "dly_feedback", 15 },
-            { "dly_duck", 70 }, { "fx_style", 0 }, { "fx_amount", 20 } });
+            { "dly_duck", 70 }, { "fx_style", 0 }, { "fx_amount", 20 }, { "out_gain", 8.8f } });
         add("Trap Ad-Libs", "Hip-Hop", { { "dyn_style", 3 }, { "comp", 60 }, { "deess", 40 },
             { "tone_style", 3 }, { "mid", 2 }, { "high", 2 }, { "hp", 300 }, { "lp", 6000 },
             { "space_style", 2 }, { "reverb", 20 }, { "verb_time", 1.5f }, { "delay", 30 }, { "dly_rate", 5 }, { "dly_feedback", 40 },
-            { "verb_duck", 30 }, { "dly_duck", 20 }, { "space_tone", 30 }, { "fx_style", 2 }, { "fx_amount", 30 } });
+            { "verb_duck", 30 }, { "dly_duck", 20 }, { "space_tone", 30 }, { "fx_style", 2 }, { "fx_amount", 30 }, { "out_gain", 8.8f } });
         add("Melodic Hook", "Hip-Hop", { { "dyn_style", 3 }, { "comp", 55 }, { "deess", 45 },
             { "tone_style", 2 }, { "low", -2 }, { "high", 2 }, { "air", 4 },
             { "space_style", 1 }, { "reverb", 22 }, { "verb_time", 2.4f }, { "delay", 20 }, { "dly_rate", 4 }, { "dly_feedback", 35 },
-            { "verb_duck", 40 }, { "dly_duck", 45 }, { "fx_style", 1 }, { "fx_amount", 20 }, { "fx_rate", 0.8f } });
+            { "verb_duck", 40 }, { "dly_duck", 45 }, { "fx_style", 1 }, { "fx_amount", 20 }, { "fx_rate", 0.8f }, { "out_gain", 6.4f } });
 
         add("Scream Control", "Rock", { { "dyn_style", 1 }, { "comp", 75 }, { "color", 140 }, { "deess", 35 }, { "gate", -45 },
             { "tone_style", 1 }, { "low", -2 }, { "mid", 2 }, { "high", 2 }, { "air", 1 }, { "hp", 110 }, { "lp", 16000 },
@@ -153,67 +153,67 @@ const std::vector<FactoryPreset>& factoryPresets()
         add("Arena Anthem", "Rock", { { "dyn_style", 1 }, { "comp", 60 }, { "color", 110 }, { "deess", 40 },
             { "tone_style", 2 }, { "low", -2 }, { "high", 2 }, { "air", 3 },
             { "space_style", 1 }, { "reverb", 26 }, { "verb_time", 3.0f }, { "delay", 18 }, { "dly_rate", 1 }, { "dly_feedback", 30 },
-            { "verb_duck", 45 }, { "dly_duck", 50 }, { "fx_style", 0 }, { "fx_amount", 30 } });
+            { "verb_duck", 45 }, { "dly_duck", 50 }, { "fx_style", 0 }, { "fx_amount", 30 }, { "out_gain", 5.7f } });
 
         add("Worship Leader", "Worship & Gospel", { { "dyn_style", 0 }, { "comp", 45 }, { "deess", 40 }, { "gate", -60 },
             { "tone_style", 4 }, { "low", -2 }, { "high", 1 }, { "air", 3 }, { "hp", 100 },
             { "space_style", 1 }, { "reverb", 30 }, { "verb_time", 3.6f }, { "delay", 16 }, { "dly_rate", 2 }, { "dly_feedback", 40 },
-            { "verb_duck", 40 }, { "dly_duck", 45 }, { "space_tone", -10 } });
+            { "verb_duck", 40 }, { "dly_duck", 45 }, { "space_tone", -10 }, { "out_gain", 2.9f } });
         add("Gospel Power Lead", "Worship & Gospel", { { "dyn_style", 3 }, { "comp", 65 }, { "color", 120 }, { "deess", 45 },
             { "tone_style", 2 }, { "mid", -1 }, { "high", 2 }, { "air", 3 },
             { "space_style", 2 }, { "reverb", 22 }, { "verb_time", 2.2f }, { "delay", 10 }, { "dly_rate", 3 }, { "dly_feedback", 25 },
-            { "verb_duck", 35 }, { "fx_style", 0 }, { "fx_amount", 10 } });
+            { "verb_duck", 35 }, { "fx_style", 0 }, { "fx_amount", 10 }, { "out_gain", 7.4f } });
         add("Choir Wash", "Worship & Gospel", { { "dyn_style", 0 }, { "comp", 35 }, { "deess", 40 },
             { "tone_style", 1 }, { "low", -4 }, { "mid", -1 }, { "air", 2 }, { "hp", 160 },
             { "space_style", 4 }, { "reverb", 40 }, { "verb_time", 5.0f }, { "delay", 0 }, { "verb_duck", 20 }, { "space_tone", -20 },
-            { "fx_style", 1 }, { "fx_amount", 20 }, { "fx_rate", 0.3f } });
+            { "fx_style", 1 }, { "fx_amount", 20 }, { "fx_rate", 0.3f }, { "out_gain", 4.1f } });
 
         add("Podcast Clear", "Speech", { { "dyn_style", 4 }, { "comp", 60 }, { "color", 60 }, { "deess", 45 }, { "gate", -50 },
             { "tone_style", 0 }, { "low", -1 }, { "mid", 1 }, { "high", 2 }, { "air", 1 }, { "hp", 90 },
-            { "space_on", 0 }, { "fx_on", 0 } });
+            { "space_on", 0 }, { "fx_on", 0 }, { "out_gain", 5.7f } });
         add("Live MC", "Speech", { { "dyn_style", 4 }, { "comp", 65 }, { "deess", 40 }, { "gate", -45 },
             { "tone_style", 2 }, { "low", -3 }, { "high", 2 }, { "air", 1 }, { "hp", 130 },
-            { "space_style", 0 }, { "reverb", 6 }, { "verb_time", 0.7f }, { "delay", 0 }, { "fx_on", 0 } });
+            { "space_style", 0 }, { "reverb", 6 }, { "verb_time", 0.7f }, { "delay", 0 }, { "fx_on", 0 }, { "out_gain", 7.5f } });
         add("Radio Voice", "Speech", { { "dyn_style", 4 }, { "comp", 75 }, { "color", 140 },
             { "tone_style", 3 }, { "mid", 3 }, { "high", 1 }, { "hp", 300 }, { "lp", 5000 },
-            { "space_on", 0 }, { "fx_style", 5 }, { "fx_amount", 10 } });
+            { "space_on", 0 }, { "fx_style", 5 }, { "fx_amount", 10 }, { "out_gain", 8 } });
 
         add("Stage Lead Safe", "Live", { { "dyn_style", 1 }, { "comp", 50 }, { "deess", 40 }, { "gate", -55 },
             { "tone_style", 0 }, { "low", -2 }, { "mid", -1 }, { "high", 1.5f }, { "air", 2 }, { "hp", 100 },
             { "space_style", 1 }, { "reverb", 16 }, { "verb_time", 1.8f }, { "delay", 10 }, { "dly_rate", 3 }, { "dly_feedback", 25 },
-            { "verb_duck", 45 }, { "dly_duck", 50 } });
+            { "verb_duck", 45 }, { "dly_duck", 50 }, { "out_gain", 4.2f } });
         add("Backing Vocal Blend", "Live", { { "dyn_style", 0 }, { "comp", 55 }, { "deess", 50 },
             { "tone_style", 4 }, { "low", -5 }, { "mid", -1 }, { "high", 0 }, { "air", 2 }, { "hp", 180 },
-            { "space_style", 1 }, { "reverb", 24 }, { "verb_time", 2.2f }, { "delay", 0 }, { "fx_style", 0 }, { "fx_amount", 35 } });
+            { "space_style", 1 }, { "reverb", 24 }, { "verb_time", 2.2f }, { "delay", 0 }, { "fx_style", 0 }, { "fx_amount", 35 }, { "out_gain", 6.4f } });
         add("Loud Room Cut Through", "Live", { { "dyn_style", 3 }, { "comp", 65 }, { "color", 100 }, { "deess", 40 }, { "gate", -40 },
             { "tone_style", 2 }, { "low", -4 }, { "mid", 1 }, { "high", 3 }, { "air", 2 }, { "hp", 150 },
-            { "space_style", 0 }, { "reverb", 5 }, { "verb_time", 0.5f }, { "delay", 0 }, { "fx_on", 0 } });
+            { "space_style", 0 }, { "reverb", 5 }, { "verb_time", 0.5f }, { "delay", 0 }, { "fx_on", 0 }, { "out_gain", 7.5f } });
 
         add("Telephone Chorus", "Creative", { { "dyn_style", 4 }, { "comp", 60 },
             { "tone_style", 3 }, { "mid", 4 }, { "hp", 400 }, { "lp", 3500 },
             { "space_style", 3 }, { "reverb", 15 }, { "verb_time", 1.2f }, { "delay", 15 }, { "dly_rate", 3 }, { "dly_feedback", 30 },
-            { "fx_style", 2 }, { "fx_amount", 45 } });
+            { "fx_style", 2 }, { "fx_amount", 45 }, { "out_gain", 9.3f } });
         add("Dream Haze", "Creative", { { "dyn_style", 0 }, { "comp", 40 },
             { "tone_style", 4 }, { "low", -2 }, { "air", 6 },
             { "space_style", 4 }, { "reverb", 45 }, { "verb_time", 7.0f }, { "delay", 30 }, { "dly_rate", 2 }, { "dly_feedback", 55 },
-            { "verb_duck", 25 }, { "dly_duck", 25 }, { "space_tone", -40 }, { "fx_style", 4 }, { "fx_amount", 35 }, { "fx_rate", 0.4f } });
+            { "verb_duck", 25 }, { "dly_duck", 25 }, { "space_tone", -40 }, { "fx_style", 4 }, { "fx_amount", 35 }, { "fx_rate", 0.4f }, { "out_gain", 1.8f } });
         add("Tremolo Ghost", "Creative", { { "dyn_style", 0 }, { "comp", 35 }, { "tone_style", 1 },
             { "space_style", 1 }, { "reverb", 30 }, { "verb_time", 3.0f }, { "delay", 15 }, { "dly_rate", 1 }, { "dly_feedback", 40 },
-            { "fx_style", 3 }, { "fx_amount", 55 }, { "fx_rate", 5.5f } });
+            { "fx_style", 3 }, { "fx_amount", 55 }, { "fx_rate", 5.5f }, { "out_gain", 4.2f } });
         add("Lo-Fi Bedroom", "Creative", { { "dyn_style", 2 }, { "comp", 50 }, { "color", 160 },
             { "tone_style", 1 }, { "low", 1 }, { "high", -2 }, { "air", 0 }, { "lp", 9000 }, { "hp", 120 },
             { "space_style", 3 }, { "reverb", 14 }, { "verb_time", 1.2f }, { "delay", 12 }, { "dly_rate", 4 }, { "dly_feedback", 30 },
-            { "fx_style", 2 }, { "fx_amount", 40 } });
+            { "fx_style", 2 }, { "fx_amount", 40 }, { "out_gain", 7.1f } });
         add("Crushed Megaphone", "Creative", { { "dyn_style", 4 }, { "comp", 80 }, { "color", 200 },
             { "tone_style", 3 }, { "mid", 5 }, { "hp", 500 }, { "lp", 4000 },
             { "space_style", 0 }, { "reverb", 8 }, { "verb_time", 0.6f }, { "delay", 0 }, { "fx_style", 5 }, { "fx_amount", 60 } });
         add("Wide Doubled Hook", "Creative", { { "dyn_style", 3 }, { "comp", 55 }, { "deess", 45 },
             { "tone_style", 2 }, { "low", -2 }, { "high", 1.5f }, { "air", 4 },
             { "space_style", 2 }, { "reverb", 18 }, { "verb_time", 1.8f }, { "delay", 16 }, { "dly_rate", 4 }, { "dly_feedback", 30 },
-            { "verb_duck", 35 }, { "dly_duck", 40 }, { "fx_style", 0 }, { "fx_amount", 60 } });
+            { "verb_duck", 35 }, { "dly_duck", 40 }, { "fx_style", 0 }, { "fx_amount", 60 }, { "out_gain", 6.5f } });
         add("Endless Throw", "Creative", { { "dyn_style", 1 }, { "comp", 50 }, { "tone_style", 0 },
             { "space_style", 1 }, { "reverb", 20 }, { "verb_time", 3.0f }, { "delay", 45 }, { "dly_rate", 1 }, { "dly_feedback", 75 },
-            { "verb_duck", 20 }, { "dly_duck", 60 }, { "space_tone", -35 }, { "fx_style", 1 }, { "fx_amount", 15 } });
+            { "verb_duck", 20 }, { "dly_duck", 60 }, { "space_tone", -35 }, { "fx_style", 1 }, { "fx_amount", 15 }, { "out_gain", 4.1f } });
         return b;
     }();
     return bank;

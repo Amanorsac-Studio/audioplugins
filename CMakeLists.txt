@@ -418,6 +418,23 @@ if(BUILD_TESTING)
     add_test(NAME Amanorsac.${digital_id}.Presets COMMAND Amanorsac${digital_id}PresetCheck)
   endforeach()
 
+  # The engines the sound audit called out are measured, not just run.
+  foreach(measure_id IN ITEMS D01 D02 D04)
+    add_executable(Amanorsac${measure_id}EngineMeasurements tests/digital/EngineMeasurements.cpp)
+    target_include_directories(Amanorsac${measure_id}EngineMeasurements PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${juce_SOURCE_DIR}/modules"
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/${measure_id}")
+    target_compile_definitions(Amanorsac${measure_id}EngineMeasurements PRIVATE
+        JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_REPORT_APP_USAGE=0
+        AMANORSAC_LICENSING_ENABLED=${amanorsac_licensing_value})
+    target_link_libraries(Amanorsac${measure_id}EngineMeasurements PRIVATE
+        Amanorsac${measure_id}
+        juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    add_test(NAME Amanorsac.${measure_id}.EngineMeasurements COMMAND Amanorsac${measure_id}EngineMeasurements)
+  endforeach()
+
   # The delay and the reverb are measured, not just run.
   foreach(time_id IN ITEMS D08 D09)
     add_executable(Amanorsac${time_id}TimeEffectsCheck tests/digital/TimeEffectsCheck.cpp)
@@ -629,3 +646,15 @@ target_compile_definitions(AmanorsacVocalRackCheck PRIVATE JUCE_GLOBAL_MODULE_SE
 target_link_libraries(AmanorsacVocalRackCheck PRIVATE AmanorsacVocalRack juce::juce_audio_utils juce::juce_dsp
     juce::juce_recommended_config_flags)
 add_test(NAME Amanorsac.VocalRack COMMAND AmanorsacVocalRackCheck)
+
+# Gain match: every factory preset leaves pink noise at the level it arrived,
+# within a decibel. The same binary rewrites the banks with --fix.
+add_executable(AmanorsacGainMatch tests/dsp/GainMatchTool.cpp
+    src/common/dsp/AnchorDSP.cpp src/common/dsp/AnalogFrontEnd.cpp
+    src/common/presets/PresetManager.cpp src/common/state/PluginSpec.cpp)
+target_include_directories(AmanorsacGainMatch PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${rack_generated_dir}")
+target_compile_definitions(AmanorsacGainMatch PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(AmanorsacGainMatch PRIVATE AmanorsacR01Assets
+    juce::juce_audio_utils juce::juce_dsp
+    juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+add_test(NAME Amanorsac.Presets.GainMatch COMMAND AmanorsacGainMatch "${CMAKE_CURRENT_SOURCE_DIR}")

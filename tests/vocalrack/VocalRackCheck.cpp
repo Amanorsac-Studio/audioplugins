@@ -98,6 +98,7 @@ int main(int argc, char** argv)
         check(p.getLatencySamples() == 0, "reports zero latency at " + juce::String(rate / 1000.0, 1) + " kHz");
 
         allModules(p, false);
+        set(p, "out_gain", 0.0f);   // the general preset carries a level correction; "untouched" means unity
         p.prepareToPlay(rate, 256);
         const auto input = music(rate, 0.5, 0.3f);
         const auto output = run(p, input);
@@ -203,8 +204,22 @@ int main(int argc, char** argv)
             p.loadFactory(i);
             p.prepareToPlay(48000.0, 256);
             float peak = 0.0f;
-            const auto ok = finite(run(p, input), peak);
+            const auto out = run(p, input);
+            const auto ok = finite(out, peak);
             const auto& preset = bank[static_cast<size_t>(i)];
+            // A preset shapes the voice; it does not turn the singer up or down.
+            {
+                double inPower = 0.0, outPower = 0.0;
+                for (int c = 0; c < 2; ++c)
+                    for (int n = 24000; n < out.getNumSamples(); ++n)
+                    {
+                        inPower += double(input.getSample(c, n)) * input.getSample(c, n);
+                        outPower += double(out.getSample(c, n)) * out.getSample(c, n);
+                    }
+                const auto delta = 10.0 * std::log10(juce::jmax(1.0e-20, outPower) / juce::jmax(1.0e-20, inPower));
+                std::cout << "GAINMATCH\t" << preset.name << "\t" << juce::String(delta, 2) << "\n";
+                check(std::abs(delta) <= 1.5, "preset \"" + preset.name + "\" keeps the level (" + juce::String(delta, 2) + " dB)");
+            }
             const auto unique = ! names.contains(preset.name);
             names.add(preset.name);
             check(idsValid && ok && unique && peak > 0.01f && peak < 8.0f && presetCategories().contains(preset.category),

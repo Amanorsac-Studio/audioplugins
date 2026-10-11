@@ -246,11 +246,14 @@ void auditEveryParameterIsAudible(Product& product)
         if (descriptor.id == "external_sc") continue;
 
         product.setEngaged();
+        // A knee only shows where the programme sits around the threshold.
+        if (descriptor.id == "knee") product.set("threshold", -12.0f);
         product.set(descriptor.id, descriptor.minimum);
         product.restart();
         const auto low = render(product);
 
         product.setEngaged();
+        if (descriptor.id == "knee") product.set("threshold", -12.0f);
         product.set(descriptor.id, descriptor.maximum);
         product.restart();
         const auto high = render(product);

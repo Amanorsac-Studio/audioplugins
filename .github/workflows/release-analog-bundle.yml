@@ -53,8 +53,12 @@ jobs:
       # at every rate, bypass and mix transparent, every factory preset loads.
       - name: Analog engine audit
         run: |
-          cmake --build build --config Release --target AmanorsacAnalogEngineAudit
+          cmake --build build --config Release --target AmanorsacAnalogEngineAudit --target AmanorsacGainMatch --target AmanorsacA06CompressorTests --target AmanorsacA07CompressorTests --target AmanorsacA08CompressorTests
           ./build/Release/AmanorsacAnalogEngineAudit.exe
+          ./build/Release/AmanorsacA06CompressorTests.exe
+          ./build/Release/AmanorsacA07CompressorTests.exe
+          ./build/Release/AmanorsacA08CompressorTests.exe
+          ./build/Release/AmanorsacGainMatch.exe "$PWD" --only A01,A02,A03,A04,A05,A06,A07,A08,A09,A10
 
       - name: Package installer
         shell: pwsh
@@ -175,8 +179,12 @@ jobs:
 
       - name: Analog engine audit
         run: |
-          cmake --build build --config Release --target AmanorsacAnalogEngineAudit
+          cmake --build build --config Release --target AmanorsacAnalogEngineAudit --target AmanorsacGainMatch --target AmanorsacA06CompressorTests --target AmanorsacA07CompressorTests --target AmanorsacA08CompressorTests
           ./build/Release/AmanorsacAnalogEngineAudit
+          ./build/Release/AmanorsacA06CompressorTests
+          ./build/Release/AmanorsacA07CompressorTests
+          ./build/Release/AmanorsacA08CompressorTests
+          ./build/Release/AmanorsacGainMatch "$PWD" --only A01,A02,A03,A04,A05,A06,A07,A08,A09,A10
 
       # Prove the signature locally before spending a round trip to Apple.
       - name: Verify signatures

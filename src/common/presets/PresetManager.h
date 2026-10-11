@@ -38,6 +38,8 @@ class PresetManager final : public juce::ChangeBroadcaster,
                             private juce::AudioProcessorValueTreeState::Listener
 {
 public:
+    /** Turns a bank value (number, on/off, or a choice label) into the parameter value. */
+    static float resolveValue(const ParameterDescriptor&, const juce::var&);
     static constexpr int schemaVersion = 1;
     static constexpr const char* fileExtension = ".amanorsacpreset";
     static const juce::StringArray& tagKeys();
@@ -102,7 +104,6 @@ private:
     void setParameterFromHost(const juce::String& id, float value);
     void addFactoryBank();
     [[nodiscard]] const ParameterDescriptor* findDescriptor(const juce::String& id) const;
-    static float resolveValue(const ParameterDescriptor&, const juce::var&);
     static juce::String sanitiseFileName(const juce::String&);
 
     juce::AudioProcessorValueTreeState& state;

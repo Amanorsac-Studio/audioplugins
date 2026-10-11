@@ -58,7 +58,7 @@ std::vector<SectionPlan> planFor(const juce::String& product)
         return { { "BAND", blue, { "band.type", "band.frequency", "band.gain", "band.q", "band.slope", "band.stereo_mode", "band.solo", "band.delta" } },
                  { "DYNAMICS", green, { "band.dynamic_mode", "band.dynamic_range", "band.threshold", "band.attack", "band.release" } },
                  { "COLOUR", orange, { "color_mode", "color_drive", "color_amount" } },
-                 { "GLOBAL", purple, { "input_gain", "output_gain", "auto_gain", "analyzer", "analyzer_speed" } } };
+                 { "GLOBAL", purple, { "input_gain", "output_gain", "auto_gain", "processing_quality", "oversampling", "analyzer", "analyzer_speed" } } };
     if (product == "D02")
         return { { "BAND", blue, { "band.frequency", "band.q", "band.stereo_mode", "band.listen" } },
                  { "DYNAMICS", green, { "band.threshold", "band.range", "band.ratio", "band.attack", "band.release", "band.direction" } },
@@ -70,7 +70,7 @@ std::vector<SectionPlan> planFor(const juce::String& product)
                  { "MONITOR", purple, { "band.solo", "band.bypass", "band.delta" } },
                  { "GLOBAL", orange, { "global_mix" } } };
     if (product == "D04")
-        return { { "LIMIT", blue, { "threshold", "ceiling", "target_lufs", "style" } },
+        return { { "LIMIT", blue, { "threshold", "ceiling", "target_enable", "target_lufs", "style" } },
                  { "TIME", green, { "lookahead", "release", "release_mode", "transient_preserve" } },
                  { "QUALITY", purple, { "oversampling", "true_peak", "stereo_link", "delta" } } };
     if (product == "D05")
@@ -106,7 +106,6 @@ std::vector<SectionPlan> planFor(const juce::String& product)
     so sessions keep loading, but a control that does nothing is not shown. */
 juce::StringArray notYetImplemented(const juce::String& product)
 {
-    if (product == "D01") return { "processing_quality", "oversampling" };
     return {};
 }
 

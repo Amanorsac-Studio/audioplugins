@@ -96,23 +96,23 @@ const std::vector<FactoryPreset>& factoryPresets()
         add("Vocal Live", "Vocals", { { "eq_low", -2 }, { "eq_lowmid", -1.5f }, { "eq_highmid", 1.5f }, { "eq_high", 2.5f },
             { "comp_threshold", -18 }, { "comp_ratio", 4 }, { "comp_attack", 10 }, { "comp_release", 100 }, { "comp_makeup", 3 },
             { "rev_type", 1 }, { "rev_mix", 20 }, { "rev_size", 50 }, { "rev_decay", 2 }, { "rev_tone", 50 }, { "rev_predelay", 20 },
-            { "dly_div", 2 }, { "dly_mix", 18 }, { "dly_feedback", 35 }, { "dly_filter", 8000 }, { "dly_pingpong", 1 } });
+            { "dly_div", 2 }, { "dly_mix", 18 }, { "dly_feedback", 35 }, { "dly_filter", 8000 }, { "dly_pingpong", 1 }, { "out_gain", 1.1f } });
         add("Lead Vocal Upfront", "Vocals", { { "eq_low", -2 }, { "eq_lowmid", -3 }, { "eq_highmid", 2.5f }, { "eq_high", 3 },
             { "comp_threshold", -22 }, { "comp_ratio", 5 }, { "comp_attack", 5 }, { "comp_release", 80 }, { "comp_makeup", 5 },
             { "rev_type", 2 }, { "rev_mix", 14 }, { "rev_size", 45 }, { "rev_decay", 1.4f }, { "rev_tone", 60 }, { "rev_predelay", 30 },
-            { "dly_div", 5 }, { "dly_mix", 10 }, { "dly_feedback", 25 }, { "dly_filter", 6000 }, { "dly_pingpong", 1 } });
+            { "dly_div", 5 }, { "dly_mix", 10 }, { "dly_feedback", 25 }, { "dly_filter", 6000 }, { "dly_pingpong", 1 }, { "out_gain", 2.8f } });
         add("Soft Ballad", "Vocals", { { "eq_low", -2 }, { "eq_lowmid", 0 }, { "eq_highmid", 0 }, { "eq_high", 2 },
             { "comp_threshold", -20 }, { "comp_ratio", 3 }, { "comp_attack", 20 }, { "comp_release", 200 }, { "comp_makeup", 3 },
             { "rev_type", 1 }, { "rev_mix", 30 }, { "rev_size", 70 }, { "rev_decay", 3.5f }, { "rev_tone", 45 }, { "rev_predelay", 40 },
-            { "dly_div", 2 }, { "dly_mix", 16 }, { "dly_feedback", 40 }, { "dly_filter", 5000 }, { "dly_pingpong", 1 } });
+            { "dly_div", 2 }, { "dly_mix", 16 }, { "dly_feedback", 40 }, { "dly_filter", 5000 }, { "dly_pingpong", 1 }, { "out_gain", 1.9f } });
         add("Rap and Hype", "Vocals", { { "eq_low", -4 }, { "eq_lowmid", -2 }, { "eq_highmid", 3 }, { "eq_high", 1.5f },
             { "comp_threshold", -24 }, { "comp_ratio", 6 }, { "comp_attack", 3 }, { "comp_release", 60 }, { "comp_makeup", 6 },
             { "rev_type", 0 }, { "rev_mix", 8 }, { "rev_size", 30 }, { "rev_decay", 0.8f }, { "rev_tone", 55 }, { "rev_predelay", 5 },
-            { "dly_div", 4 }, { "dly_mix", 12 }, { "dly_feedback", 20 }, { "dly_filter", 7000 }, { "dly_pingpong", 1 } });
+            { "dly_div", 4 }, { "dly_mix", 12 }, { "dly_feedback", 20 }, { "dly_filter", 7000 }, { "dly_pingpong", 1 }, { "out_gain", 4.1f } });
         add("Slapback Rock", "Vocals", { { "eq_low", 0 }, { "eq_lowmid", -1 }, { "eq_highmid", 2 }, { "eq_high", 1.5f },
             { "comp_threshold", -20 }, { "comp_ratio", 5 }, { "comp_attack", 5 }, { "comp_release", 80 }, { "comp_makeup", 4 },
             { "rev_type", 0 }, { "rev_mix", 10 }, { "rev_size", 35 }, { "rev_decay", 0.9f }, { "rev_predelay", 0 },
-            { "dly_div", 8 }, { "dly_time", 110 }, { "dly_mix", 22 }, { "dly_feedback", 8 }, { "dly_filter", 5000 }, { "dly_pingpong", 0 } });
+            { "dly_div", 8 }, { "dly_time", 110 }, { "dly_mix", 22 }, { "dly_feedback", 8 }, { "dly_filter", 5000 }, { "dly_pingpong", 0 }, { "out_gain", 2.3f } });
         add("Worship Lead", "Vocals", { { "eq_low", -2 }, { "eq_lowmid", 0 }, { "eq_highmid", 1 }, { "eq_high", 2 },
             { "comp_threshold", -18 }, { "comp_ratio", 3 }, { "comp_attack", 15 }, { "comp_release", 150 }, { "comp_makeup", 3 },
             { "rev_type", 1 }, { "rev_mix", 32 }, { "rev_size", 85 }, { "rev_decay", 4.5f }, { "rev_tone", 40 }, { "rev_predelay", 35 },
@@ -120,51 +120,51 @@ const std::vector<FactoryPreset>& factoryPresets()
         add("Gospel Power", "Vocals", { { "eq_low", 0 }, { "eq_lowmid", -2 }, { "eq_highmid", 2 }, { "eq_high", 2 },
             { "comp_threshold", -24 }, { "comp_ratio", 6 }, { "comp_attack", 8 }, { "comp_release", 120 }, { "comp_makeup", 6 },
             { "rev_type", 2 }, { "rev_mix", 22 }, { "rev_decay", 2.2f }, { "rev_tone", 55 }, { "rev_predelay", 25 },
-            { "dly_div", 4 }, { "dly_mix", 12 }, { "dly_feedback", 30 }, { "dly_filter", 6000 } });
+            { "dly_div", 4 }, { "dly_mix", 12 }, { "dly_feedback", 30 }, { "dly_filter", 6000 }, { "out_gain", 3.9f } });
         add("Backing Vocals Wide", "Vocals", { { "eq_low", -5 }, { "eq_lowmid", -2 }, { "eq_highmid", -1 }, { "eq_high", 2 },
             { "comp_threshold", -20 }, { "comp_ratio", 4 }, { "comp_attack", 15 }, { "comp_release", 150 }, { "comp_makeup", 2 },
             { "rev_type", 1 }, { "rev_mix", 28 }, { "rev_size", 80 }, { "rev_decay", 2.5f }, { "rev_predelay", 10 },
-            { "dly_div", 5 }, { "dly_mix", 8 }, { "dly_feedback", 30 }, { "dly_filter", 5000 }, { "dly_pingpong", 1 } });
+            { "dly_div", 5 }, { "dly_mix", 8 }, { "dly_feedback", 30 }, { "dly_filter", 5000 }, { "dly_pingpong", 1 }, { "out_gain", 3.8f } });
         add("Choir Blend", "Vocals", { { "eq_low", -6 }, { "eq_lowmid", -2 }, { "eq_highmid", 0 }, { "eq_high", 1.5f },
             { "comp_threshold", -14 }, { "comp_ratio", 2.5f }, { "comp_attack", 30 }, { "comp_release", 250 }, { "comp_makeup", 2 },
             { "rev_type", 1 }, { "rev_mix", 35 }, { "rev_size", 90 }, { "rev_decay", 3.8f }, { "rev_tone", 45 }, { "rev_predelay", 15 },
-            { "dly_on", 0 } });
+            { "dly_on", 0 }, { "out_gain", -1 } });
 
         add("MC and Host", "Speech", { { "eq_low", -6 }, { "eq_lowmid", -2 }, { "eq_highmid", 3 }, { "eq_high", 1 },
             { "comp_threshold", -20 }, { "comp_ratio", 4 }, { "comp_attack", 5 }, { "comp_release", 120 }, { "comp_makeup", 5 },
-            { "rev_on", 0 }, { "dly_on", 0 } });
+            { "rev_on", 0 }, { "dly_on", 0 }, { "out_gain", 1.2f } });
         add("Preacher Room", "Speech", { { "eq_low", -5 }, { "eq_lowmid", -2.5f }, { "eq_highmid", 2 }, { "eq_high", 1.5f },
             { "comp_threshold", -22 }, { "comp_ratio", 3.5f }, { "comp_attack", 8 }, { "comp_release", 150 }, { "comp_makeup", 5 },
-            { "rev_type", 0 }, { "rev_mix", 10 }, { "rev_size", 40 }, { "rev_decay", 1.1f }, { "rev_tone", 50 }, { "dly_on", 0 } });
+            { "rev_type", 0 }, { "rev_mix", 10 }, { "rev_size", 40 }, { "rev_decay", 1.1f }, { "rev_tone", 50 }, { "dly_on", 0 }, { "out_gain", 2.1f } });
 
         add("Acoustic Guitar Stage", "Instruments", { { "eq_low", -4 }, { "eq_lowmid", -3 }, { "eq_highmid", 1 }, { "eq_high", 3 },
             { "comp_threshold", -20 }, { "comp_ratio", 3 }, { "comp_attack", 20 }, { "comp_release", 150 }, { "comp_makeup", 2 },
-            { "rev_type", 0 }, { "rev_mix", 15 }, { "rev_size", 45 }, { "rev_decay", 1.2f }, { "rev_tone", 55 }, { "dly_on", 0 } });
+            { "rev_type", 0 }, { "rev_mix", 15 }, { "rev_size", 45 }, { "rev_decay", 1.2f }, { "rev_tone", 55 }, { "dly_on", 0 }, { "out_gain", 2.6f } });
         add("Keys and Piano", "Instruments", { { "eq_low", -1 }, { "eq_lowmid", -2 }, { "eq_highmid", 0 }, { "eq_high", 1.5f },
             { "comp_threshold", -16 }, { "comp_ratio", 2.5f }, { "comp_attack", 25 }, { "comp_release", 200 }, { "comp_makeup", 1.5f },
             { "rev_type", 1 }, { "rev_mix", 18 }, { "rev_size", 60 }, { "rev_decay", 2 }, { "rev_predelay", 10 }, { "dly_on", 0 } });
         add("Lead Guitar Echo", "Instruments", { { "eq_low", -3 }, { "eq_lowmid", 0 }, { "eq_highmid", 1.5f }, { "eq_high", 0 },
             { "comp_threshold", -18 }, { "comp_ratio", 3 }, { "comp_attack", 15 }, { "comp_release", 150 }, { "comp_makeup", 2 },
             { "rev_type", 2 }, { "rev_mix", 15 }, { "rev_decay", 1.8f },
-            { "dly_div", 5 }, { "dly_mix", 22 }, { "dly_feedback", 40 }, { "dly_filter", 4000 }, { "dly_pingpong", 1 } });
+            { "dly_div", 5 }, { "dly_mix", 22 }, { "dly_feedback", 40 }, { "dly_filter", 4000 }, { "dly_pingpong", 1 }, { "out_gain", 1.9f } });
         add("Sax and Horns", "Instruments", { { "eq_low", -3 }, { "eq_lowmid", -1.5f }, { "eq_highmid", 1 }, { "eq_high", 1 },
             { "comp_threshold", -18 }, { "comp_ratio", 3 }, { "comp_attack", 10 }, { "comp_release", 120 }, { "comp_makeup", 2 },
-            { "rev_type", 2 }, { "rev_mix", 18 }, { "rev_decay", 1.6f }, { "rev_predelay", 20 }, { "dly_on", 0 } });
+            { "rev_type", 2 }, { "rev_mix", 18 }, { "rev_decay", 1.6f }, { "rev_predelay", 20 }, { "dly_on", 0 }, { "out_gain", 1.9f } });
         add("Bass DI Tight", "Instruments", { { "eq_low", 2 }, { "eq_lowmid", -2 }, { "eq_highmid", 1 }, { "eq_high", -3 },
             { "comp_threshold", -22 }, { "comp_ratio", 5 }, { "comp_attack", 15 }, { "comp_release", 150 }, { "comp_makeup", 4 },
-            { "rev_on", 0 }, { "dly_on", 0 } });
+            { "rev_on", 0 }, { "dly_on", 0 }, { "out_gain", 4.4f } });
         add("Drum Room", "Instruments", { { "eq_low", 2 }, { "eq_lowmid", -3 }, { "eq_highmid", 1.5f }, { "eq_high", 2 },
             { "comp_threshold", -20 }, { "comp_ratio", 4 }, { "comp_attack", 20 }, { "comp_release", 80 }, { "comp_makeup", 3 },
-            { "rev_type", 0 }, { "rev_mix", 12 }, { "rev_size", 30 }, { "rev_decay", 0.7f }, { "rev_tone", 60 }, { "dly_on", 0 } });
+            { "rev_type", 0 }, { "rev_mix", 12 }, { "rev_size", 30 }, { "rev_decay", 0.7f }, { "rev_tone", 60 }, { "dly_on", 0 }, { "out_gain", 2.1f } });
 
         add("Ambient Swell", "Creative", { { "eq_low", -3 }, { "eq_lowmid", 0 }, { "eq_highmid", 0 }, { "eq_high", 1 },
             { "comp_threshold", -24 }, { "comp_ratio", 3 }, { "comp_attack", 40 }, { "comp_release", 300 }, { "comp_makeup", 3 },
             { "rev_type", 1 }, { "rev_mix", 55 }, { "rev_size", 100 }, { "rev_decay", 9 }, { "rev_tone", 35 }, { "rev_predelay", 60 },
-            { "dly_div", 1 }, { "dly_mix", 40 }, { "dly_feedback", 65 }, { "dly_filter", 3000 }, { "dly_pingpong", 1 } });
+            { "dly_div", 1 }, { "dly_mix", 40 }, { "dly_feedback", 65 }, { "dly_filter", 3000 }, { "dly_pingpong", 1 }, { "out_gain", 4.4f } });
         add("Dub Throw", "Creative", { { "eq_low", 0 }, { "eq_lowmid", 0 }, { "eq_highmid", 0 }, { "eq_high", 0 },
             { "comp_threshold", -18 }, { "comp_ratio", 4 }, { "comp_attack", 10 }, { "comp_release", 100 }, { "comp_makeup", 3 },
             { "rev_type", 2 }, { "rev_mix", 20 }, { "rev_decay", 2.5f },
-            { "dly_div", 3 }, { "dly_mix", 45 }, { "dly_feedback", 75 }, { "dly_filter", 2500 }, { "dly_pingpong", 1 } });
+            { "dly_div", 3 }, { "dly_mix", 45 }, { "dly_feedback", 75 }, { "dly_filter", 2500 }, { "dly_pingpong", 1 }, { "out_gain", 1.5f } });
         return b;
     }();
     return bank;

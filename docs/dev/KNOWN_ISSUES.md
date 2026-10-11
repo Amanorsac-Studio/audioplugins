@@ -8,7 +8,7 @@
 ## KI-0002 — Approved audio-reference calibration unavailable
 
 - Severity: P1 before model/factory-preset freeze
-- Description: Analog cores are numerically tested and functional, but no product-owner-approved input/output reference corpus was supplied for perceptual or null-test calibration.
+- Description: Analog cores are numerically tested and functional, but no product-owner-approved input/output reference corpus was supplied for perceptual or null-test calibration. Level calibration is covered numerically since October 2026: every factory preset is gain-matched on pink noise (docs/research/PLUGIN_SOUND_AUDIT_RESPONSE.md); listening calibration still needs the corpus.
 
 ## KI-0003 — Installer is unsigned
 
@@ -28,8 +28,8 @@
 
 ## KI-0006 — Preset UI is analog-only
 
-- Severity: P2
-- Description: PresetManager drives the host program list for every product, but only the analog editors (A01-A10, via AnalogChassis) expose the preset window, save/rename/delete dialogs, A/B and clipboard keys. The digital editors still need the same top-bar wiring. No factory presets exist by design until the parameter contracts are frozen.
+- Severity: Resolved (October 2026)
+- Description: Resolved. Every digital product wears the shared chassis with the preset bar, and all twenty products ship factory banks that are gain-matched by `AmanorsacGainMatch` (see docs/research/PLUGIN_SOUND_AUDIT_RESPONSE.md).
 
 ## KI-0007 - The rack shows module controls generically, not on each faceplate
 

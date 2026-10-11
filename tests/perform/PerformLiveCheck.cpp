@@ -115,11 +115,23 @@ int main(int argc, char** argv)
             idsValid = idsValid && p.state.getParameter(id) != nullptr;
         p.loadFactory(i);
         p.prepareToPlay(48000.0, 256);
-        const auto out = run(p, noise(48000.0, 3.0, 0.3f));
+        const auto in = noise(48000.0, 3.0, 0.3f);
+        const auto out = run(p, in);
         float peak = 0.0f;
         const auto ok = finite(out, peak);
         check(idsValid && ok && peak < 8.0f,
               "preset \"" + bank[static_cast<size_t>(i)].name + "\" loads and stays finite (peak " + juce::String(peak, 2) + ")");
+        // A preset shapes the sound; it does not turn the singer up or down.
+        double inPower = 0.0, outPower = 0.0;
+        for (int c = 0; c < 2; ++c)
+            for (int n = 48000; n < out.getNumSamples(); ++n)
+            {
+                inPower += double(in.getSample(c, n)) * in.getSample(c, n);
+                outPower += double(out.getSample(c, n)) * out.getSample(c, n);
+            }
+        const auto delta = 10.0 * std::log10(juce::jmax(1.0e-20, outPower) / juce::jmax(1.0e-20, inPower));
+        std::cout << "GAINMATCH\t" << bank[static_cast<size_t>(i)].name << "\t" << juce::String(delta, 2) << "\n";
+        check(std::abs(delta) <= 1.5, "preset \"" + bank[static_cast<size_t>(i)].name + "\" keeps the level (" + juce::String(delta, 2) + " dB)");
     }
 
     {

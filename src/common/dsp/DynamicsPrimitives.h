@@ -60,6 +60,31 @@ class DynamicsGainComputer
 public:
     enum class Mode { compress, expandUp, expandDown };
 
+    /** Compression with a quadratic soft knee of kneeDb width centred on the
+        threshold (Giannoulis, Massberg and Reiss, 2012). Zero width is a hard
+        knee and gives exactly what the plain overload gives. */
+    static float gainDecibels(float levelDb,
+                              float thresholdDb,
+                              float ratio,
+                              float rangeDb,
+                              Mode mode,
+                              float kneeDb) noexcept
+    {
+        if (mode != Mode::compress || kneeDb <= 0.0f)
+            return gainDecibels(levelDb, thresholdDb, ratio, rangeDb, mode);
+        ratio = juce::jmax(0.01f, ratio);
+        const auto over = levelDb - thresholdDb;
+        float reduction = 0.0f;
+        if (over <= -kneeDb * 0.5f) reduction = 0.0f;
+        else if (over >= kneeDb * 0.5f) reduction = (1.0f / ratio - 1.0f) * over;
+        else
+        {
+            const auto x = over + kneeDb * 0.5f;
+            reduction = (1.0f / ratio - 1.0f) * x * x / (2.0f * kneeDb);
+        }
+        return juce::jlimit(juce::jmin(0.0f, rangeDb), 0.0f, reduction);
+    }
+
     static float gainDecibels(float levelDb,
                               float thresholdDb,
                               float ratio,

@@ -4,6 +4,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include "DynamicsPrimitives.h"
+#include "TruePeakLimiter.h"
 
 namespace amanorsac
 {
@@ -33,6 +34,9 @@ public:
 
     /** The host tempo, for the tempo-synced delay. Called once per block. */
     void setHostTempo(double bpm) noexcept { hostBpm = bpm; }
+
+    /** PULSE LIMITER: the output loudness it measures, short-term BS.1770 LUFS. */
+    [[nodiscard]] float measuredLufs() const noexcept { return limiterMeasuredLufs.load(std::memory_order_relaxed); }
 
 private:
     std::array<std::atomic<float>, 24> bandActivity {};
@@ -83,7 +87,39 @@ private:
     static constexpr size_t heritageDryCapacity = 1024;
     std::array<std::vector<float>, maxChannels> heritageDryDelay;
     std::array<size_t, maxChannels> heritageDryPosition {};
-    std::array<std::array<Biquad, prismBands>, maxChannels> prismFilters;
+    // Up to eight cascaded sections per band, for cut slopes to 96 dB/oct.
+    std::array<std::array<std::array<Biquad, 8>, prismBands>, maxChannels> prismFilters;
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 3> prismOversampling;   // 2x, 4x, 8x
+    int prismOversampleChoice = -1;
+    juce::dsp::Convolution prismLinear;
+    std::unique_ptr<juce::dsp::FFT> prismFft;
+    size_t prismFirTaps = 4096;
+    float prismLinearSignature = -1.0e30f;
+    std::array<float, prismBands> prismDynamicDb {};
+    std::array<float, fluxBands> fluxDynamicDb {};
+    std::array<float, prismBands> prismAppliedDb {};
+    std::array<float, fluxBands> fluxAppliedDb {};
+    /** Remembers the shape a band's coefficients were designed for. */
+    struct AppliedShape
+    {
+        float frequency = -1.0f, q = -1.0f, slope = -1.0f; int type = -1, stereo = -1;
+        bool changed(float f, float newQ, int newType, float newSlope, int newStereo) noexcept
+        {
+            const auto differs = f != frequency || newQ != q || newType != type || newSlope != slope || newStereo != stereo;
+            frequency = f; q = newQ; type = newType; slope = newSlope; stereo = newStereo;
+            return differs;
+        }
+    };
+    std::array<AppliedShape, prismBands> prismApplied {};
+    std::array<AppliedShape, fluxBands> fluxApplied {};
+    int prismUpdateCounter = 0, fluxUpdateCounter = 0;
+    double prismInPower = 0.0, prismOutPower = 0.0;
+    float prismAutoGainDb = 0.0f;
+
+    static void setPrismStage(Biquad&, int type, double rate, float frequency, float q, float gainLinear,
+                              int stage, int stages, bool firstOrder) noexcept;
+    [[nodiscard]] double prismBandMagnitude(int type, double rate, float frequency, float q, float gainDb, float slope, double at) const;
+    void designPrismLinearPhase(const juce::AudioProcessorValueTreeState&, int channels);
     std::array<std::array<Biquad, prismBands>, maxChannels> prismDetectors;
     std::array<std::array<EnvelopeFollower, maxChannels>, prismBands> prismEnvelopes;
     std::array<std::array<Biquad, fluxBands>, maxChannels> fluxFilters;
@@ -100,6 +136,8 @@ private:
     std::array<std::array<Biquad, 2>, maxChannels> valveFilters;
     std::array<Biquad, maxChannels> dynamicsSidechainFilters;
     std::array<EnvelopeFollower, maxChannels> analogDynamicsEnvelopes;
+    std::array<float, maxChannels> analogProgramDb {};      // slow recovery stage, dB
+    std::array<float, maxChannels> analogHoldSamples {};    // how long it has been reducing
     std::atomic<float> analogGainReduction { 0.0f };
     // low boost, low cut, mid presence, high boost, high cut: boost and cut are
     // separate curves, as on the passive hardware, so they never cancel.
@@ -116,6 +154,17 @@ private:
     std::array<size_t, maxChannels> limiterPosition {};
     std::array<float, maxChannels> limiterGain { 1.0f, 1.0f };
     std::array<float, maxChannels> limiterPrevious {};
+    std::array<std::vector<float>, maxChannels> limiterDry;
+    std::array<size_t, maxChannels> limiterDryPosition {};
+    std::array<dsp::TruePeakDetector, maxChannels> limiterDetectors;
+    std::array<dsp::LookaheadGain, maxChannels> limiterLookahead;
+    std::array<float, maxChannels> limiterFastGain { 1.0f, 1.0f };
+    std::array<float, maxChannels> limiterHold {};
+    dsp::LoudnessMeter limiterOutputMeter;
+    int limiterTrimCounter = 0;
+    float limiterDrive = -1.0f;
+    float limiterLoudnessTrim = 0.0f;
+    std::atomic<float> limiterMeasuredLufs { -100.0f };
     std::array<Biquad, maxChannels> deesserDetectors;
     std::array<Biquad, maxChannels> deesserFilters;
     std::array<EnvelopeFollower, maxChannels> deesserEnvelopes;

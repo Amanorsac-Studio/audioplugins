@@ -62,10 +62,14 @@ jobs:
           cmake -S . -B build-test -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
           targets=""
           for id in $BUNDLE_IDS; do targets="$targets --target Amanorsac${id}PresetCheck"; done
-          cmake --build build-test --config Release $targets --target AmanorsacD08TimeEffectsCheck --target AmanorsacD09TimeEffectsCheck --parallel 4
+          cmake --build build-test --config Release $targets --target AmanorsacD08TimeEffectsCheck --target AmanorsacD09TimeEffectsCheck --target AmanorsacD01EngineMeasurements --target AmanorsacD02EngineMeasurements --target AmanorsacD04EngineMeasurements --target AmanorsacGainMatch --parallel 4
           for id in $BUNDLE_IDS; do ./build-test/Release/Amanorsac${id}PresetCheck.exe; done
           ./build-test/Release/AmanorsacD08TimeEffectsCheck.exe
           ./build-test/Release/AmanorsacD09TimeEffectsCheck.exe
+          ./build-test/Release/AmanorsacD01EngineMeasurements.exe
+          ./build-test/Release/AmanorsacD02EngineMeasurements.exe
+          ./build-test/Release/AmanorsacD04EngineMeasurements.exe
+          ./build-test/Release/AmanorsacGainMatch.exe "$PWD" --only D01,D02,D03,D04,D05,D06,D07,D08,D09,D10
 
       - name: Package installer
         shell: pwsh
@@ -195,10 +199,14 @@ jobs:
           cmake -S . -B build-test -G Xcode -DCMAKE_OSX_ARCHITECTURES=arm64 -DBUILD_TESTING=ON
           targets=""
           for id in $BUNDLE_IDS; do targets="$targets --target Amanorsac${id}PresetCheck"; done
-          cmake --build build-test --config Release $targets --target AmanorsacD08TimeEffectsCheck --target AmanorsacD09TimeEffectsCheck --parallel 4
+          cmake --build build-test --config Release $targets --target AmanorsacD08TimeEffectsCheck --target AmanorsacD09TimeEffectsCheck --target AmanorsacD01EngineMeasurements --target AmanorsacD02EngineMeasurements --target AmanorsacD04EngineMeasurements --target AmanorsacGainMatch --parallel 4
           for id in $BUNDLE_IDS; do ./build-test/Release/Amanorsac${id}PresetCheck; done
           ./build-test/Release/AmanorsacD08TimeEffectsCheck
           ./build-test/Release/AmanorsacD09TimeEffectsCheck
+          ./build-test/Release/AmanorsacD01EngineMeasurements
+          ./build-test/Release/AmanorsacD02EngineMeasurements
+          ./build-test/Release/AmanorsacD04EngineMeasurements
+          ./build-test/Release/AmanorsacGainMatch "$PWD" --only D01,D02,D03,D04,D05,D06,D07,D08,D09,D10
 
       # Prove the signature locally before spending a round trip to Apple.
       - name: Verify signatures

@@ -106,10 +106,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     int requestedLatency = 0;
     if (spec.id == "D03" && state.getRawParameterValue("split_phase")->load() > 0.5f)
         requestedLatency = 31;
-    else if (spec.id == "D04")
-        requestedLatency = static_cast<int>(std::lround(state.getRawParameterValue("lookahead")->load()
-                                                        * 0.001 * getSampleRate()));
-    else if (spec.isAnalog())
+    else if (spec.id == "D01" || spec.id == "D04" || spec.isAnalog())
         requestedLatency = dsp.latencySamples();   // oversampling delay from the previous block, stable per setting
     if (requestedLatency != getLatencySamples()) setLatencySamples(requestedLatency);
     for (int channel = getMainBusNumInputChannels(); channel < getMainBusNumOutputChannels(); ++channel)

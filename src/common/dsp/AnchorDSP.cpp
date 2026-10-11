@@ -1,5 +1,7 @@
 #include "AnchorDSP.h"
 
+#include <complex>
+
 namespace amanorsac
 {
 namespace
@@ -195,9 +197,14 @@ void AnchorDSP::prepare(double newSampleRate, int maximumBlockSize, int channels
     for (auto& channel : plateLines)
         for (auto& line : channel) line.assign(plateLineCapacity, 0.0f);
     for (auto& delay : platePreDelay) delay.assign(preDelayCapacity, 0.0f);
-    const auto limiterCapacity = static_cast<size_t>(std::ceil(newSampleRate * 0.021))
+    const auto limiterCapacity = static_cast<size_t>(std::ceil(newSampleRate * 0.021)) + 32
                                  + static_cast<size_t>(juce::jmax(1, maximumBlockSize)) + 2;
     for (auto& delay : limiterDelay) delay.assign(limiterCapacity, 0.0f);
+    for (auto& delay : limiterDry) delay.assign(limiterCapacity, 0.0f);
+    for (auto& stage : limiterLookahead) stage.prepare(static_cast<int>(std::ceil(newSampleRate * 0.02)) + 2);
+    for (auto& detector : limiterDetectors) { detector.setPhases(8); detector.reset(); }
+    limiterOutputMeter.prepare(newSampleRate, channels);
+    limiterLoudnessTrim = 0.0f; limiterTrimCounter = 0; limiterDrive = -1.0f; limiterFastGain.fill(1.0f); limiterHold.fill(0.0f); limiterDryPosition.fill(0);
     const auto orbitCapacity = static_cast<size_t>(std::ceil(newSampleRate * 6.12))
                                + static_cast<size_t>(juce::jmax(1, maximumBlockSize)) + 2;
     for (auto& delay : orbitDelay) delay.assign(orbitCapacity, 0.0f);
@@ -233,6 +240,23 @@ void AnchorDSP::prepare(double newSampleRate, int maximumBlockSize, int channels
             juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true);
         heritageOversampling[stage]->initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
     }
+    for (size_t stage = 0; stage < prismOversampling.size(); ++stage)
+    {
+        prismOversampling[stage] = std::make_unique<juce::dsp::Oversampling<float>>(
+            oversampledChannels, stage + 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true);
+        prismOversampling[stage]->initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
+    }
+    prismOversampleChoice = -1;
+    // Linear phase: about 85 ms of FIR, a power of two for the FFT.
+    prismFirTaps = 1;
+    while (prismFirTaps < static_cast<size_t>(newSampleRate * 0.085)) prismFirTaps <<= 1;
+    prismFft = std::make_unique<juce::dsp::FFT>(static_cast<int>(std::log2(prismFirTaps)));
+    prismLinear.prepare({ newSampleRate, static_cast<juce::uint32>(juce::jmax(1, maximumBlockSize)), static_cast<juce::uint32>(oversampledChannels) });
+    prismLinearSignature = -1.0e30f;
+    prismDynamicDb.fill(0.0f); fluxDynamicDb.fill(0.0f); prismAppliedDb.fill(1.0e9f); fluxAppliedDb.fill(1.0e9f);
+    prismUpdateCounter = fluxUpdateCounter = 0;
+    prismInPower = prismOutPower = 0.0; prismAutoGainDb = 0.0f;
+    for (auto& band : prismEnvelopes) for (auto& envelope : band) envelope.prepare(newSampleRate);
     heritageOversampleChoice = -1;
     heritageLatency = 0;
     for (auto& ring : heritageDryDelay) ring.assign(heritageDryCapacity, 0.0f);
@@ -253,9 +277,14 @@ void AnchorDSP::reset()
     heritageBypass.setCurrentAndTargetValue(heritageBypass.getTargetValue());
     heritagePrimed = false;
     for (auto& oversampler : heritageOversampling) if (oversampler != nullptr) oversampler->reset();
+    for (auto& oversampler : prismOversampling) if (oversampler != nullptr) oversampler->reset();
+    prismLinear.reset();
+    prismDynamicDb.fill(0.0f); fluxDynamicDb.fill(0.0f); prismAppliedDb.fill(1.0e9f); fluxAppliedDb.fill(1.0e9f);
+    prismUpdateCounter = fluxUpdateCounter = 0;
+    prismInPower = prismOutPower = 0.0; prismAutoGainDb = 0.0f;
+    for (auto& channel : prismFilters) for (auto& band : channel) for (auto& stage : band) stage.reset();
     for (auto& ring : heritageDryDelay) std::fill(ring.begin(), ring.end(), 0.0f);
     heritageDryPosition.fill(0);
-    for (auto& channel : prismFilters) for (auto& filter : channel) filter.reset();
     for (auto& channel : prismDetectors) for (auto& filter : channel) filter.reset();
     for (auto& band : prismEnvelopes) for (auto& envelope : band) envelope.reset();
     for (auto& channel : fluxFilters)
@@ -294,6 +323,7 @@ void AnchorDSP::reset()
             filter.reset();
     for (auto& filter : dynamicsSidechainFilters) filter.reset();
     for (auto& envelope : analogDynamicsEnvelopes) envelope.reset();
+    analogProgramDb.fill(0.0f); analogHoldSamples.fill(0.0f);
     for (auto& channel : passiveEqFilters)
         for (auto& filter : channel) filter.reset();
     for (auto& channel : plateToneFilters)
@@ -306,6 +336,10 @@ void AnchorDSP::reset()
     platePreDelayPosition.fill(0);
     for (auto& delay : limiterDelay) std::fill(delay.begin(), delay.end(), 0.0f);
     limiterPosition.fill(0); limiterGain.fill(1.0f); limiterPrevious.fill(0.0f);
+    for (auto& delay : limiterDry) std::fill(delay.begin(), delay.end(), 0.0f);
+    for (auto& stage : limiterLookahead) stage.reset();
+    for (auto& detector : limiterDetectors) detector.reset();
+    limiterOutputMeter.reset(); limiterLoudnessTrim = 0.0f; limiterTrimCounter = 0; limiterDrive = -1.0f; limiterFastGain.fill(1.0f); limiterHold.fill(0.0f); limiterDryPosition.fill(0);
     for (auto& filter : deesserDetectors) filter.reset();
     for (auto& filter : deesserFilters) filter.reset();
     for (auto& envelope : deesserEnvelopes) envelope.reset();
@@ -345,198 +379,440 @@ void AnchorDSP::applyInputAndOutput(juce::AudioBuffer<float>& buffer, float inpu
     buffer.applyGain(gainFromDb(inputDb + outputDb));
 }
 
-void AnchorDSP::processPrism(juce::AudioBuffer<float>& buffer, const juce::AudioProcessorValueTreeState& state)
+namespace
 {
-    const auto channels=juce::jmin<int>(buffer.getNumChannels(),static_cast<int>(maxChannels));
-    const auto samples=buffer.getNumSamples();
-    buffer.applyGain(gainFromDb(value(state,"input_gain")));
-    for(int channel=0;channel<channels;++channel)
-        juce::FloatVectorOperations::copy(dryBuffer.data()+channel*samples,buffer.getReadPointer(channel),samples);
-    bool anySolo=false;
-    for(size_t band=0;band<prismBands;++band)
-        anySolo=anySolo||value(state,"band."+juce::String(static_cast<int>(band)+1).paddedLeft('0',2)+".solo")>.5f;
-    float staticGainSum=0.0f;
-    for(size_t band=0;band<prismBands;++band)
-    {
-        const auto prefix="band."+juce::String(static_cast<int>(band)+1).paddedLeft('0',2);
-        const auto enabled=value(state,prefix+".enabled",1)>.5f;
-        const auto solo=value(state,prefix+".solo")>.5f;
-        bandActivity[band].store(0.0f,std::memory_order_relaxed);
-        if(!enabled||(anySolo&&!solo))continue;
-        const auto frequency=juce::jlimit(20.0f,static_cast<float>(sampleRate*.45),value(state,prefix+".frequency",1000));
-        const auto q=juce::jlimit(.05f,50.0f,value(state,prefix+".q",1));
-        const auto staticGain=value(state,prefix+".gain");
-        const auto type=static_cast<int>(std::lround(value(state,prefix+".type")));
-        const auto dynamicMode=static_cast<int>(std::lround(value(state,prefix+".dynamic_mode")));
-        const auto stereoMode=static_cast<int>(std::lround(value(state,prefix+".stereo_mode")));
-        const auto deltaEnabled=value(state,prefix+".delta")>.5f;
-        // Bell and shelf filters at 0 dB are exact identity operations. Avoid running them,
-        // especially across PRISM's 24 available slots.
-        if(dynamicMode==0&&type<=2&&std::abs(staticGain)<1.0e-5f&&!deltaEnabled)
-            continue;
-        const auto midSide=channels==2&&(stereoMode==3||stereoMode==4);
-        if(midSide)for(int sample=0;sample<samples;++sample){const auto l=buffer.getSample(0,sample),r=buffer.getSample(1,sample);buffer.setSample(0,sample,(l+r)*.5f);buffer.setSample(1,sample,(l-r)*.5f);}
-        const auto channelActive=[stereoMode](int channel){if(stereoMode==1||stereoMode==3)return channel==0;if(stereoMode==2||stereoMode==4)return channel==1;return true;};
-        float detectorLevel=0.0f;
-        if(dynamicMode>0)
-        {
-            for(int channel=0;channel<channels;++channel)
-            {
-                if(!channelActive(channel))continue;
-                auto&detector=prismDetectors[static_cast<size_t>(channel)][band];
-                auto&envelope=prismEnvelopes[band][static_cast<size_t>(channel)];
-                detector.setBandPass(sampleRate,frequency,q);
-                envelope.setAttackRelease(value(state,prefix+".attack",15),value(state,prefix+".release",220));
-                for(int sample=0;sample<samples;++sample)envelope.processSample(detector.process(buffer.getSample(channel,sample)));
-                detectorLevel=juce::jmax(detectorLevel,envelope.current());
-            }
-        }
-        float dynamicGain=0.0f;
-        if(dynamicMode>0)
-        {
-            const auto levelDb=juce::Decibels::gainToDecibels(detectorLevel,-120.0f);
-            const auto threshold=value(state,prefix+".threshold",-24);
-            const auto range=value(state,prefix+".dynamic_range",6);
-            dynamicGain=dynamicMode==1?-juce::jmin(range,juce::jmax(0.0f,levelDb-threshold)*.5f)
-                                      :juce::jmin(range,juce::jmax(0.0f,threshold-levelDb)*.5f);
-        }
-        const auto totalGain=staticGain+dynamicGain;
-        bandActivity[band].store(dynamicGain,std::memory_order_relaxed);
-        staticGainSum+=staticGain;
-        for(int channel=0;channel<channels;++channel)
-        {
-            if(!channelActive(channel))continue;
-            auto&filter=prismFilters[static_cast<size_t>(channel)][band];
-            if(type==1)filter.setLowShelf(sampleRate,frequency,gainFromDb(totalGain));
-            else if(type==2)filter.setHighShelf(sampleRate,frequency,gainFromDb(totalGain));
-            else if(type==3)filter.setHighPass(sampleRate,frequency,q);
-            else if(type==4)filter.setLowPass(sampleRate,frequency,q);
-            else if(type==5)filter.setNotch(sampleRate,frequency,q);
-            else if(type==6)filter.setBandPass(sampleRate,frequency,q);
-            else if(type==7)filter.setPeak(sampleRate,frequency,q,gainFromDb(totalGain*.5f));
-            else filter.setPeak(sampleRate,frequency,q,gainFromDb(totalGain));
-            auto*output=buffer.getWritePointer(channel);
-            for(int sample=0;sample<samples;++sample){const auto before=output[sample];const auto after=filter.process(before);output[sample]=deltaEnabled?after-before:after;}
-        }
-        if(midSide)for(int sample=0;sample<samples;++sample){const auto m=buffer.getSample(0,sample),s=buffer.getSample(1,sample);buffer.setSample(0,sample,m+s);buffer.setSample(1,sample,m-s);}
-    }
-
-    const auto drive = gainFromDb(value(state, "color_drive"));
-    const auto amount = value(state, "color_amount") * 0.01f;
-    const auto colorMode=static_cast<int>(std::lround(value(state,"color_mode")));
-    if (amount > 0.0f)
-        for (int channel = 0; channel < channels; ++channel)
-        {
-            auto* output = buffer.getWritePointer(channel);
-            for (int sample = 0; sample < samples; ++sample)
-            {
-                const auto dry = output[sample],driven=dry*drive;
-                const auto wet=colorMode==1?std::tanh(driven+.04f*driven*driven)
-                              :colorMode==2?static_cast<float>(std::atan(driven)*2.0/juce::MathConstants<double>::pi)
-                              :colorMode==3?std::tanh(driven*1.35f)/1.15f:std::tanh(driven);
-                output[sample] = juce::jmap(amount, dry, wet/juce::jmax(1.0f,drive*.72f));
-            }
-        }
-    const auto automaticGain=value(state,"auto_gain",1)>.5f?-staticGainSum*.35f:0.0f;
-    buffer.applyGain(gainFromDb(value(state,"output_gain")+automaticGain));
+/** How many second-order sections a cut slope needs, and the Q of each so the
+    cascade is Butterworth. 6 dB/oct is a single first-order section. */
+int cutStages(float slopeDbPerOctave) noexcept
+{
+    return juce::jlimit(1, 8, juce::roundToInt(slopeDbPerOctave / 12.0f));
 }
 
-void AnchorDSP::processFlux(juce::AudioBuffer<float>& buffer, const juce::AudioProcessorValueTreeState& state)
+float butterworthQ(int stage, int stages) noexcept
 {
-    const auto channelCount = juce::jmin<int>(buffer.getNumChannels(), static_cast<int>(maxChannels));
-    for (int channel = 0; channel < channelCount; ++channel)
-        juce::FloatVectorOperations::copy(dryBuffer.data() + channel * buffer.getNumSamples(),
-                                          buffer.getReadPointer(channel), buffer.getNumSamples());
-    buffer.applyGain(gainFromDb(value(state, "input_gain")));
-    const auto activeBands = juce::jlimit(1, static_cast<int>(fluxBands),
-                                         static_cast<int>(std::lround(value(state, "band_count", 4.0f))));
-    const auto useExternalSidechain = value(state, "external_sc") > 0.5f
-                                      && buffer.getNumChannels() >= channelCount * 2;
-    const auto adaptive = value(state, "adaptive", 1.0f) > 0.5f;
-    const auto autoLearn = value(state, "auto_learn") > 0.5f;
-    bool listening = false;
+    // Poles of a 2N-order Butterworth, paired into N sections.
+    const auto angle = (2.0 * stage + 1.0) * juce::MathConstants<double>::pi / (4.0 * stages);
+    return static_cast<float>(1.0 / (2.0 * std::sin(angle)));
+}
+}
 
-    for (auto i = static_cast<size_t>(juce::jmax(0, activeBands)); i < bandActivity.size(); ++i)
-        bandActivity[i].store(0.0f, std::memory_order_relaxed);
-
-    for (int band = 0; band < activeBands; ++band)
+void AnchorDSP::setPrismStage(Biquad& filter, int type, double rate, float frequency, float q, float gainLinear,
+                              int stage, int stages, bool firstOrder) noexcept
+{
+    switch (type)
     {
-        const auto prefix = "band." + juce::String(band + 1).paddedLeft('0', 2);
-        const auto frequency = juce::jlimit(20.0f, static_cast<float>(sampleRate * 0.45),
-                                            value(state, prefix + ".frequency", 1000.0f));
-        const auto q = juce::jlimit(0.1f, 24.0f, value(state, prefix + ".q", 1.2f));
-        const auto attack = value(state, prefix + ".attack", 20.0f);
-        const auto release = value(state, prefix + ".release", 250.0f);
-        const auto stereoMode = static_cast<int>(std::lround(value(state, prefix + ".stereo_mode")));
-        const auto midSide = channelCount == 2 && (stereoMode == 3 || stereoMode == 4);
-        if (midSide)
-            for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+        case 1: filter.setLowShelf(rate, frequency, gainLinear); break;
+        case 2: filter.setHighShelf(rate, frequency, gainLinear); break;
+        case 3:
+            if (firstOrder) filter.setFirstOrderHighPass(rate, frequency);
+            else filter.setHighPass(rate, frequency, butterworthQ(stage, stages) * (stage == stages - 1 ? q / 0.7071f : 1.0f));
+            break;
+        case 4:
+            if (firstOrder) filter.setFirstOrderLowPass(rate, frequency);
+            else filter.setLowPass(rate, frequency, butterworthQ(stage, stages) * (stage == stages - 1 ? q / 0.7071f : 1.0f));
+            break;
+        case 5: filter.setNotch(rate, frequency, q); break;
+        case 6: filter.setBandPass(rate, frequency, q); break;
+        case 7: filter.setPeak(rate, frequency, q, std::sqrt(gainLinear)); break;
+        default: filter.setPeak(rate, frequency, q, gainLinear); break;
+    }
+}
+
+double AnchorDSP::prismBandMagnitude(int type, double rate, float frequency, float q, float gainDb, float slope, double at) const
+{
+    const auto stages = (type == 3 || type == 4) ? cutStages(slope) : 1;
+    const auto firstOrder = (type == 3 || type == 4) && slope < 9.0f;
+    const auto w = juce::MathConstants<double>::twoPi * at / rate;
+    const std::complex<double> e1 = std::polar(1.0, -w), e2 = std::polar(1.0, -2.0 * w);
+    double magnitude = 1.0;
+    for (int stage = 0; stage < stages; ++stage)
+    {
+        Biquad scratch;
+        setPrismStage(scratch, type, rate, frequency, q, gainFromDb(gainDb), stage, stages, firstOrder);
+        magnitude *= std::abs((double(scratch.b0) + double(scratch.b1) * e1 + double(scratch.b2) * e2) / (1.0 + double(scratch.a1) * e1 + double(scratch.a2) * e2));
+    }
+    return magnitude;
+}
+
+void AnchorDSP::designPrismLinearPhase(const juce::AudioProcessorValueTreeState& state, int channels)
+{
+    // A zero-phase FIR whose magnitude is the product of every static, stereo
+    // band. Frequency sampling at N points, inverse FFT, centred and windowed.
+    const auto n = static_cast<int>(prismFirTaps);
+    const auto bins = n / 2 + 1;
+    juce::AudioBuffer<float> impulse(channels, n);
+    std::vector<std::complex<float>> spectrum(static_cast<size_t>(n)), time(static_cast<size_t>(n));
+
+    for (int channel = 0; channel < channels; ++channel)
+    {
+        for (int k = 0; k < bins; ++k)
+        {
+            const auto f = static_cast<double>(k) * sampleRate / n;
+            double magnitude = 1.0;
+            for (size_t band = 0; band < prismBands; ++band)
             {
-                const auto left = buffer.getSample(0, sample), right = buffer.getSample(1, sample);
-                buffer.setSample(0, sample, (left + right) * .5f);
-                buffer.setSample(1, sample, (left - right) * .5f);
+                const auto prefix = "band." + juce::String(static_cast<int>(band) + 1).paddedLeft('0', 2);
+                if (value(state, prefix + ".enabled", 1) < 0.5f) continue;
+                if (std::lround(value(state, prefix + ".dynamic_mode")) != 0) continue;
+                if (std::lround(value(state, prefix + ".stereo_mode")) != 0) continue;
+                magnitude *= prismBandMagnitude(static_cast<int>(std::lround(value(state, prefix + ".type"))), sampleRate,
+                                                juce::jlimit(20.0f, static_cast<float>(sampleRate * 0.45), value(state, prefix + ".frequency", 1000)),
+                                                juce::jlimit(0.05f, 50.0f, value(state, prefix + ".q", 1)),
+                                                value(state, prefix + ".gain"), value(state, prefix + ".slope", 24), juce::jmax(f, 1.0));
             }
+            spectrum[static_cast<size_t>(k)] = { static_cast<float>(magnitude), 0.0f };
+            if (k > 0 && k < n / 2) spectrum[static_cast<size_t>(n - k)] = spectrum[static_cast<size_t>(k)];
+        }
+        prismFft->perform(spectrum.data(), time.data(), true);
+
+        auto* taps = impulse.getWritePointer(channel);
+        for (int i = 0; i < n; ++i)
+        {
+            // Rotate so the zero-phase response is centred, and window it. The
+            // inverse FFT is already scaled, and the window is 1 at the centre
+            // where the response lives, so the magnitude comes out as designed.
+            const auto source = (i + n / 2) % n;
+            const auto window = 0.5 - 0.5 * std::cos(juce::MathConstants<double>::twoPi * (i + 0.5) / n);
+            taps[i] = static_cast<float>(time[static_cast<size_t>(source)].real() * window);
+        }
+    }
+
+    prismLinear.loadImpulseResponse(std::move(impulse), sampleRate,
+                                    channels > 1 ? juce::dsp::Convolution::Stereo::yes : juce::dsp::Convolution::Stereo::no,
+                                    juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+}
+
+void AnchorDSP::processPrism(juce::AudioBuffer<float>& buffer, const juce::AudioProcessorValueTreeState& state)
+{
+    // Signal flow: input gain -> [linear-phase FIR for static stereo bands]
+    // -> oversample -> bands (cascaded slopes, per-sample dynamics, L/R/M/S)
+    // -> colour -> downsample -> measured auto gain -> output gain.
+    const auto channels = juce::jmin<int>(buffer.getNumChannels(), static_cast<int>(maxChannels));
+    const auto samples = buffer.getNumSamples();
+    if (channels <= 0 || samples <= 0) return;
+    buffer.applyGain(gainFromDb(value(state, "input_gain")));
+    for (int channel = 0; channel < channels; ++channel)
+        juce::FloatVectorOperations::copy(dryBuffer.data() + channel * samples, buffer.getReadPointer(channel), samples);
+
+    const auto quality = juce::jlimit(0, 3, static_cast<int>(std::lround(value(state, "processing_quality", 2))));
+    const auto linear = quality == 3;
+    // Eco and linear-phase run at the base rate; normal and high oversample as set.
+    auto osChoice = (quality == 0 || linear) ? 0 : juce::jlimit(0, 3, static_cast<int>(std::lround(value(state, "oversampling", 1))));
+    auto* oversampler = osChoice > 0 ? prismOversampling[static_cast<size_t>(osChoice - 1)].get() : nullptr;
+    if (osChoice != prismOversampleChoice)
+    {
+        prismOversampleChoice = osChoice;
+        if (oversampler != nullptr) oversampler->reset();
+    }
+    const auto rate = sampleRate * static_cast<double>(1 << osChoice);
+    int latency = oversampler != nullptr ? static_cast<int>(std::lround(oversampler->getLatencyInSamples())) : 0;
+
+    juce::dsp::AudioBlock<float> base(buffer);
+    auto block = base.getSubsetChannelBlock(0, static_cast<size_t>(channels));
+
+    // ---- linear phase: the static stereo bands become one FIR
+    if (linear)
+    {
+        float signature = 0.0f;
+        for (size_t band = 0; band < prismBands; ++band)
+        {
+            const auto prefix = "band." + juce::String(static_cast<int>(band) + 1).paddedLeft('0', 2);
+            if (value(state, prefix + ".enabled", 1) < 0.5f) continue;
+            signature += static_cast<float>(band + 1) * (std::round(value(state, prefix + ".frequency", 1000)) * 0.001f
+                       + std::round(value(state, prefix + ".gain") * 10.0f) * 0.01f + std::round(value(state, prefix + ".q", 1) * 100.0f) * 0.0001f
+                       + value(state, prefix + ".type") * 3.0f + value(state, prefix + ".slope", 24) * 0.1f
+                       + value(state, prefix + ".stereo_mode") * 7.0f + value(state, prefix + ".dynamic_mode") * 11.0f);
+        }
+        if (signature != prismLinearSignature)
+        {
+            prismLinearSignature = signature;
+            designPrismLinearPhase(state, channels);
+        }
+        juce::dsp::ProcessContextReplacing<float> context(block);
+        prismLinear.process(context);
+        latency += static_cast<int>(prismFirTaps / 2);
+    }
+    heritageLatency = latency;
+
+    auto work = oversampler != nullptr ? oversampler->processSamplesUp(block) : block;
+    const auto workSamples = static_cast<int>(work.getNumSamples());
+
+    bool anySolo = false;
+    for (size_t band = 0; band < prismBands; ++band)
+        anySolo = anySolo || value(state, "band." + juce::String(static_cast<int>(band) + 1).paddedLeft('0', 2) + ".solo") > .5f;
+
+    // Dynamic gain follows the detector per sample and is smoothed, so the
+    // result no longer depends on the host's buffer size.
+    const auto smoothing = static_cast<float>(1.0 - std::exp(-1.0 / (0.004 * rate)));
+    constexpr int updateEvery = 16;
+
+    for (size_t band = 0; band < prismBands; ++band)
+    {
+        const auto prefix = "band." + juce::String(static_cast<int>(band) + 1).paddedLeft('0', 2);
+        const auto enabled = value(state, prefix + ".enabled", 1) > .5f;
+        const auto solo = value(state, prefix + ".solo") > .5f;
+        bandActivity[band].store(0.0f, std::memory_order_relaxed);
+        if (! enabled || (anySolo && ! solo)) { prismDynamicDb[band] = 0.0f; prismAppliedDb[band] = 1.0e9f; continue; }
+
+        const auto frequency = juce::jlimit(20.0f, static_cast<float>(rate * .45), value(state, prefix + ".frequency", 1000));
+        const auto q = juce::jlimit(.05f, 50.0f, value(state, prefix + ".q", 1));
+        const auto staticGain = value(state, prefix + ".gain");
+        const auto type = static_cast<int>(std::lround(value(state, prefix + ".type")));
+        const auto slope = value(state, prefix + ".slope", 24);
+        const auto dynamicMode = static_cast<int>(std::lround(value(state, prefix + ".dynamic_mode")));
+        const auto stereoMode = static_cast<int>(std::lround(value(state, prefix + ".stereo_mode")));
+        const auto deltaEnabled = value(state, prefix + ".delta") > .5f;
+        const auto isCut = type == 3 || type == 4;
+
+        // Static stereo bands already went through the FIR in linear mode.
+        if (linear && dynamicMode == 0 && stereoMode == 0 && ! deltaEnabled) continue;
+        // A bell or shelf at 0 dB with no dynamics is an identity; skip it.
+        if (dynamicMode == 0 && type <= 2 && std::abs(staticGain) < 1.0e-5f && ! deltaEnabled) continue;
+
+        const auto stages = isCut ? cutStages(slope) : 1;
+        const auto firstOrder = isCut && slope < 9.0f;
+        const auto midSide = channels == 2 && (stereoMode == 3 || stereoMode == 4);
         const auto channelActive = [stereoMode](int channel)
         {
             if (stereoMode == 1 || stereoMode == 3) return channel == 0;
             if (stereoMode == 2 || stereoMode == 4) return channel == 1;
             return true;
         };
-        float linkedEnvelope = 0.0f;
 
-        for (int channel = 0; channel < channelCount; ++channel)
+        if (midSide)
+            for (int sample = 0; sample < workSamples; ++sample)
+            {
+                const auto l = work.getSample(0, sample), r = work.getSample(1, sample);
+                work.setSample(0, sample, (l + r) * .5f);
+                work.setSample(1, sample, (l - r) * .5f);
+            }
+
+        const auto threshold = value(state, prefix + ".threshold", -24);
+        const auto range = value(state, prefix + ".dynamic_range", 6);
+        for (int channel = 0; channel < channels; ++channel)
+            if (dynamicMode > 0 && channelActive(channel))
+            {
+                prismDetectors[static_cast<size_t>(channel)][band].setBandPass(rate, frequency, q);
+                prismEnvelopes[band][static_cast<size_t>(channel)].setAttackRelease(value(state, prefix + ".attack", 15), value(state, prefix + ".release", 220));
+            }
+
+        auto& smoothed = prismDynamicDb[band];
+        auto& appliedGain = prismAppliedDb[band];
+        if (prismApplied[band].changed(frequency, q, type, slope, stereoMode)) appliedGain = 1.0e9f;
+        for (int sample = 0; sample < workSamples; ++sample)
         {
-            if (!channelActive(channel)) continue;
-            auto& detector = fluxDetectors[static_cast<size_t>(channel)][static_cast<size_t>(band)];
-            auto& envelope = fluxEnvelopes[static_cast<size_t>(band)][static_cast<size_t>(channel)];
-            detector.setBandPass(sampleRate, frequency, q);
-            envelope.setAttackRelease(attack, release);
-            const auto detectorChannel = useExternalSidechain ? channel + channelCount : channel;
-            const auto* samples = buffer.getReadPointer(detectorChannel);
-            for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
-                envelope.processSample(detector.process(samples[sample]));
-            linkedEnvelope = juce::jmax(linkedEnvelope, envelope.current());
-        }
+            if (dynamicMode > 0)
+            {
+                float level = 0.0f;
+                for (int channel = 0; channel < channels; ++channel)
+                {
+                    if (! channelActive(channel)) continue;
+                    const auto c = static_cast<size_t>(channel);
+                    level = juce::jmax(level, prismEnvelopes[band][c].processSample(prismDetectors[c][band].process(work.getSample(channel, sample))));
+                }
+                const auto levelDb = juce::Decibels::gainToDecibels(level, -120.0f);
+                const auto target = dynamicMode == 1 ? -juce::jmin(range, juce::jmax(0.0f, levelDb - threshold) * .5f)
+                                                     : juce::jmin(range, juce::jmax(0.0f, threshold - levelDb) * .5f);
+                smoothed += smoothing * (target - smoothed);
+            }
+            else smoothed = 0.0f;
 
-        const auto levelDb = juce::Decibels::gainToDecibels(linkedEnvelope, -120.0f);
-        auto threshold = value(state, prefix + ".threshold", -24.0f);
-        if (autoLearn) threshold = levelDb - 6.0f;
-        else if (adaptive) threshold += juce::jlimit(-12.0f, 12.0f, (levelDb - threshold) * 0.2f);
+            if ((prismUpdateCounter + sample) % updateEvery == 0 || appliedGain > 1.0e8f)
+            {
+                const auto totalGain = staticGain + smoothed;
+                if (std::abs(totalGain - appliedGain) > 1.0e-4f || appliedGain > 1.0e8f)
+                {
+                    appliedGain = totalGain;
+                    for (int channel = 0; channel < channels; ++channel)
+                    {
+                        if (! channelActive(channel)) continue;
+                        for (int stage = 0; stage < stages; ++stage)
+                            setPrismStage(prismFilters[static_cast<size_t>(channel)][band][static_cast<size_t>(stage)], type, rate,
+                                          frequency, q, gainFromDb(totalGain), stage, stages, firstOrder);
+                    }
+                }
+            }
+
+            for (int channel = 0; channel < channels; ++channel)
+            {
+                if (! channelActive(channel)) continue;
+                auto& cascade = prismFilters[static_cast<size_t>(channel)][band];
+                const auto before = work.getSample(channel, sample);
+                auto after = before;
+                for (int stage = 0; stage < stages; ++stage) after = cascade[static_cast<size_t>(stage)].process(after);
+                work.setSample(channel, sample, deltaEnabled ? after - before : after);
+            }
+        }
+        bandActivity[band].store(smoothed, std::memory_order_relaxed);
+
+        if (midSide)
+            for (int sample = 0; sample < workSamples; ++sample)
+            {
+                const auto m = work.getSample(0, sample), s = work.getSample(1, sample);
+                work.setSample(0, sample, m + s);
+                work.setSample(1, sample, m - s);
+            }
+    }
+    prismUpdateCounter = (prismUpdateCounter + workSamples) % updateEvery;
+
+    // ---- colour, inside the oversampled region where its harmonics belong
+    const auto drive = gainFromDb(value(state, "color_drive"));
+    const auto amount = value(state, "color_amount") * 0.01f;
+    const auto colorMode = static_cast<int>(std::lround(value(state, "color_mode")));
+    if (amount > 0.0f)
+        for (int channel = 0; channel < channels; ++channel)
+            for (int sample = 0; sample < workSamples; ++sample)
+            {
+                const auto dry = work.getSample(channel, sample), driven = dry * drive;
+                const auto wet = colorMode == 1 ? std::tanh(driven + .04f * driven * driven)
+                               : colorMode == 2 ? static_cast<float>(std::atan(driven) * 2.0 / juce::MathConstants<double>::pi)
+                               : colorMode == 3 ? std::tanh(driven * 1.35f) / 1.15f : std::tanh(driven);
+                work.setSample(channel, sample, juce::jmap(amount, dry, wet / juce::jmax(1.0f, drive * .72f)));
+            }
+
+    if (oversampler != nullptr) oversampler->processSamplesDown(block);
+
+    // ---- auto gain: measured, not guessed. The wet path is trimmed so its
+    //      level over the last second matches the input's, within +/-12 dB.
+    if (value(state, "auto_gain", 1) > .5f && (! linear || prismLinear.getCurrentIRSize() > 0))
+    {
+        double in = 0.0, out = 0.0;
+        for (int channel = 0; channel < channels; ++channel)
+        {
+            const auto* dry = dryBuffer.data() + channel * samples;
+            const auto* wet = buffer.getReadPointer(channel);
+            for (int sample = 0; sample < samples; ++sample) { in += double(dry[sample]) * dry[sample]; out += double(wet[sample]) * wet[sample]; }
+        }
+        const auto forget = std::exp(-static_cast<double>(samples) / (1.0 * sampleRate));
+        prismInPower = prismInPower * forget + in * (1.0 - forget);
+        prismOutPower = prismOutPower * forget + out * (1.0 - forget);
+        if (prismInPower > 1.0e-10 && prismOutPower > 1.0e-10)
+        {
+            const auto wanted = juce::jlimit(-12.0f, 12.0f, static_cast<float>(10.0 * std::log10(prismInPower / prismOutPower)));
+            prismAutoGainDb += (wanted - prismAutoGainDb) * static_cast<float>(1.0 - std::exp(-static_cast<double>(samples) / (0.3 * sampleRate)));
+        }
+    }
+    else prismAutoGainDb = 0.0f;
+    buffer.applyGain(gainFromDb(value(state, "output_gain") + prismAutoGainDb));
+}
+
+void AnchorDSP::processFlux(juce::AudioBuffer<float>& buffer, const juce::AudioProcessorValueTreeState& state)
+{
+    const auto channelCount = juce::jmin<int>(buffer.getNumChannels(), static_cast<int>(maxChannels));
+    const auto samples = buffer.getNumSamples();
+    if (channelCount <= 0 || samples <= 0) return;
+    for (int channel = 0; channel < channelCount; ++channel)
+        juce::FloatVectorOperations::copy(dryBuffer.data() + channel * samples, buffer.getReadPointer(channel), samples);
+    buffer.applyGain(gainFromDb(value(state, "input_gain")));
+    const auto activeBands = juce::jlimit(1, static_cast<int>(fluxBands), static_cast<int>(std::lround(value(state, "band_count", 4.0f))));
+    const auto useExternalSidechain = value(state, "external_sc") > 0.5f && buffer.getNumChannels() >= channelCount * 2;
+    const auto adaptive = value(state, "adaptive", 1.0f) > 0.5f;
+    const auto autoLearn = value(state, "auto_learn") > 0.5f;
+    bool listening = false;
+
+    for (auto i = static_cast<size_t>(juce::jmax(0, activeBands)); i < bandActivity.size(); ++i)
+    {
+        bandActivity[i].store(0.0f, std::memory_order_relaxed);
+        if (i < fluxAppliedDb.size()) fluxAppliedDb[i] = 1.0e9f;
+    }
+
+    // Per-sample detection, smoothed gain, coefficients refreshed every 16
+    // samples on a counter that runs across blocks: the same audio gives the
+    // same result at any buffer size.
+    const auto smoothing = static_cast<float>(1.0 - std::exp(-1.0 / (0.004 * sampleRate)));
+    constexpr int updateEvery = 16;
+
+    for (int band = 0; band < activeBands; ++band)
+    {
+        const auto b = static_cast<size_t>(band);
+        const auto prefix = "band." + juce::String(band + 1).paddedLeft('0', 2);
+        const auto frequency = juce::jlimit(20.0f, static_cast<float>(sampleRate * 0.45), value(state, prefix + ".frequency", 1000.0f));
+        const auto q = juce::jlimit(0.1f, 24.0f, value(state, prefix + ".q", 1.2f));
+        const auto attack = value(state, prefix + ".attack", 20.0f);
+        const auto release = value(state, prefix + ".release", 250.0f);
+        const auto stereoMode = static_cast<int>(std::lround(value(state, prefix + ".stereo_mode")));
+        const auto midSide = channelCount == 2 && (stereoMode == 3 || stereoMode == 4);
+        const auto channelActive = [stereoMode](int channel)
+        {
+            if (stereoMode == 1 || stereoMode == 3) return channel == 0;
+            if (stereoMode == 2 || stereoMode == 4) return channel == 1;
+            return true;
+        };
+        const auto baseThreshold = value(state, prefix + ".threshold", -24.0f);
         const auto ratio = value(state, prefix + ".ratio", 2.0f);
         const auto requestedRange = value(state, prefix + ".range", -4.0f);
         const auto upward = value(state, prefix + ".direction") >= 0.5f;
         const auto range = upward ? std::abs(requestedRange) : -std::abs(requestedRange);
-        const auto mode = upward ? DynamicsGainComputer::Mode::expandUp
-                                 : DynamicsGainComputer::Mode::compress;
-        const auto dynamicDb = DynamicsGainComputer::gainDecibels(levelDb, threshold, ratio, range, mode);
-        bandActivity[static_cast<size_t>(band)].store(dynamicDb, std::memory_order_relaxed);
+        const auto mode = upward ? DynamicsGainComputer::Mode::expandUp : DynamicsGainComputer::Mode::compress;
         const auto bandListen = value(state, prefix + ".listen") > 0.5f;
         listening = listening || bandListen;
 
-        for (int channel = 0; channel < channelCount; ++channel)
-        {
-            if (!channelActive(channel)) continue;
-            auto& filter = fluxFilters[static_cast<size_t>(channel)][static_cast<size_t>(band)];
-            filter.setPeak(sampleRate, frequency, q, gainFromDb(dynamicDb));
-            auto* samples = buffer.getWritePointer(channel);
-            for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+        if (midSide)
+            for (int sample = 0; sample < samples; ++sample)
             {
-                const auto before = samples[sample];
-                const auto processed = filter.process(before);
-                samples[sample] = bandListen ? before - processed : processed;
+                const auto left = buffer.getSample(0, sample), right = buffer.getSample(1, sample);
+                buffer.setSample(0, sample, (left + right) * .5f);
+                buffer.setSample(1, sample, (left - right) * .5f);
+            }
+
+        for (int channel = 0; channel < channelCount; ++channel)
+            if (channelActive(channel))
+            {
+                fluxDetectors[static_cast<size_t>(channel)][b].setBandPass(sampleRate, frequency, q);
+                fluxEnvelopes[b][static_cast<size_t>(channel)].setAttackRelease(attack, release);
+            }
+
+        auto& smoothed = fluxDynamicDb[b];
+        auto& applied = fluxAppliedDb[b];
+        if (fluxApplied[b].changed(frequency, q, 0, 0.0f, stereoMode)) applied = 1.0e9f;
+        for (int sample = 0; sample < samples; ++sample)
+        {
+            float level = 0.0f;
+            for (int channel = 0; channel < channelCount; ++channel)
+            {
+                if (! channelActive(channel)) continue;
+                const auto c = static_cast<size_t>(channel);
+                const auto detectorChannel = useExternalSidechain ? channel + channelCount : channel;
+                level = juce::jmax(level, fluxEnvelopes[b][c].processSample(fluxDetectors[c][b].process(buffer.getSample(detectorChannel, sample))));
+            }
+            const auto levelDb = juce::Decibels::gainToDecibels(level, -120.0f);
+            auto threshold = baseThreshold;
+            if (autoLearn) threshold = levelDb - 6.0f;
+            else if (adaptive) threshold += juce::jlimit(-12.0f, 12.0f, (levelDb - threshold) * 0.2f);
+            const auto target = DynamicsGainComputer::gainDecibels(levelDb, threshold, ratio, range, mode);
+            smoothed += smoothing * (target - smoothed);
+
+            if ((fluxUpdateCounter + sample) % updateEvery == 0 || applied > 1.0e8f)
+                if (std::abs(smoothed - applied) > 1.0e-4f || applied > 1.0e8f)
+                {
+                    applied = smoothed;
+                    for (int channel = 0; channel < channelCount; ++channel)
+                        if (channelActive(channel))
+                            fluxFilters[static_cast<size_t>(channel)][b].setPeak(sampleRate, frequency, q, gainFromDb(applied));
+                }
+
+            for (int channel = 0; channel < channelCount; ++channel)
+            {
+                if (! channelActive(channel)) continue;
+                const auto before = buffer.getSample(channel, sample);
+                const auto processed = fluxFilters[static_cast<size_t>(channel)][b].process(before);
+                buffer.setSample(channel, sample, bandListen ? before - processed : processed);
             }
         }
+        bandActivity[b].store(smoothed, std::memory_order_relaxed);
+
         if (midSide)
-            for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+            for (int sample = 0; sample < samples; ++sample)
             {
                 const auto mid = buffer.getSample(0, sample), side = buffer.getSample(1, sample);
                 buffer.setSample(0, sample, mid + side);
                 buffer.setSample(1, sample, mid - side);
             }
     }
+    fluxUpdateCounter = (fluxUpdateCounter + samples) % updateEvery;
 
     buffer.applyGain(gainFromDb(value(state, "output_gain")));
-    if (value(state, "delta") > 0.5f && !listening)
+    if (value(state, "delta") > 0.5f && ! listening)
         for (int channel = 0; channel < channelCount; ++channel)
         {
             auto* output = buffer.getWritePointer(channel);
@@ -1010,6 +1286,21 @@ void AnchorDSP::processHeritage(juce::AudioBuffer<float>& buffer, const juce::Au
     }
 }
 
+namespace
+{
+/** The level a saturation stage gives material at a mixing level (-18 dBFS RMS),
+    so dividing by it leaves the stage level-neutral whatever the drive. Both
+    polarities are taken, so an asymmetric stage is judged on its average. */
+template <typename Curve>
+float levelCompensation(Curve&& curve) noexcept
+{
+    constexpr float reference = 0.126f;   // -18 dBFS
+    const auto up = std::abs(curve(reference)), down = std::abs(curve(-reference));
+    const auto gain = (up + down) * 0.5f / reference;
+    return gain > 1.0e-4f ? 1.0f / gain : 1.0f;
+}
+}
+
 void AnchorDSP::processIron(juce::AudioBuffer<float>& buffer, const juce::AudioProcessorValueTreeState& state)
 {
     const auto channels = juce::jmin<int>(buffer.getNumChannels(), static_cast<int>(maxChannels));
@@ -1018,10 +1309,18 @@ void AnchorDSP::processIron(juce::AudioBuffer<float>& buffer, const juce::AudioP
     const auto inputDb = value(state, "input") - (value(state, "pad") > 0.5f ? 20.0f : 0.0f);
     const auto drive = value(state, "drive", 25.0f) * 0.01f;
     const auto saturation = value(state, "saturation", 20.0f) * 0.01f;
-    const auto driveGain = gainFromDb(inputDb) * (1.0f + drive * (3.0f + transformer));
+    // DRIVE pushes the core harder; the level is taken back out afterwards,
+    // so the control changes the colour, not the volume.
+    const auto driveLift = 1.0f + drive * (3.0f + transformer);
+    const auto driveGain = gainFromDb(inputDb) * driveLift;
     const std::array<float, 3> biases { 0.015f, -0.025f, 0.045f };
     const std::array<float, 3> compensation { 0.98f, 0.94f, 0.90f };
     const auto bias = biases[static_cast<size_t>(transformer)] * saturation;
+    const auto compensate = levelCompensation([&](float x)
+    {
+        const auto driven = x * driveLift;
+        return juce::jmap(saturation, driven, std::tanh(driven + bias) - std::tanh(bias));
+    });
     const auto phase = value(state, "phase") > 0.5f ? -1.0f : 1.0f;
     const auto impedanceTilt = static_cast<float>(impedance - 1) * 0.75f;
 
@@ -1044,7 +1343,7 @@ void AnchorDSP::processIron(juce::AudioBuffer<float>& buffer, const juce::AudioP
             processed = filters[2].process(processed);
             const auto saturated = std::tanh(processed + bias) - std::tanh(bias);
             samples[sample] = phase * compensation[static_cast<size_t>(transformer)]
-                              * juce::jmap(saturation, processed, saturated);
+                              * juce::jmap(saturation, processed, saturated) * compensate;
         }
     }
     buffer.applyGain(gainFromDb(value(state, "output")));
@@ -1070,7 +1369,14 @@ void AnchorDSP::processConsole(juce::AudioBuffer<float>& buffer, const juce::Aud
 
     const auto drive = value(state, "drive", 20.0f) * 0.01f;
     const auto color = value(state, "bus_color", 20.0f) * 0.01f;
-    const auto inputGain = gainFromDb(value(state, "input")) * (1.0f + drive * 4.0f);
+    const auto driveLift = 1.0f + drive * 4.0f;
+    const auto inputGain = gainFromDb(value(state, "input")) * driveLift;
+    const auto blend = juce::jlimit(0.0f, 1.0f, drive + color * 0.6f);
+    const auto compensate = levelCompensation([&](float x)
+    {
+        const auto driven = x * driveLift;
+        return juce::jmap(blend, driven, std::tanh(driven * (1.0f + color * 2.5f)) / (1.0f + color * 0.8f));
+    });
     const auto noiseEnabled = value(state, "noise") > 0.5f;
     for (int channel = 0; channel < channels; ++channel)
     {
@@ -1097,7 +1403,7 @@ void AnchorDSP::processConsole(juce::AudioBuffer<float>& buffer, const juce::Aud
             for (auto& filter : filters) processed = filter.process(processed);
             const auto saturated = std::tanh(processed * (1.0f + color * 2.5f))
                                    / (1.0f + color * 0.8f);
-            processed = juce::jmap(juce::jlimit(0.0f, 1.0f, drive + color * 0.6f), processed, saturated);
+            processed = juce::jmap(blend, processed, saturated) * compensate;
             if (noiseEnabled)
             {
                 random = random * 1664525u + 1013904223u;
@@ -1138,8 +1444,19 @@ void AnchorDSP::processTape(juce::AudioBuffer<float>& buffer, const juce::AudioP
     const auto formula = juce::jlimit(0, 2, static_cast<int>(std::lround(value(state, "formula", 2.0f))));
     const auto speed = juce::jlimit(0, 2, static_cast<int>(std::lround(value(state, "speed", 1.0f))));
     const auto saturation = value(state, "saturation", 30.0f) * 0.01f;
-    const auto inputGain = gainFromDb(value(state, "input") + value(state, "bias"))
-                           * (1.0f + saturation * (2.8f - 0.4f * formula));
+    const auto driveLift = 1.0f + saturation * (2.8f - 0.4f * formula);
+    const auto inputGain = gainFromDb(value(state, "input") + value(state, "bias")) * driveLift;
+    const auto tapeCurve = [formula](float x)
+    {
+        return formula == 0 ? std::tanh(x * 0.85f)
+             : formula == 1 ? std::atan(x * 1.4f) * 0.72f
+                            : std::tanh(x * 1.15f);
+    };
+    const auto compensate = levelCompensation([&](float x)
+    {
+        const auto driven = x * driveLift;
+        return juce::jmap(saturation, driven, tapeCurve(driven));
+    });
     const auto wowDepth = value(state, "wow", 5.0f) * 0.00004f * static_cast<float>(sampleRate);
     const auto flutterDepth = value(state, "flutter", 4.0f) * 0.000006f * static_cast<float>(sampleRate);
     const std::array<float, 3> bumpFrequency { 65.0f, 90.0f, 125.0f };
@@ -1171,10 +1488,7 @@ void AnchorDSP::processTape(juce::AudioBuffer<float>& buffer, const juce::AudioP
             processed = filters[0].process(processed);
             processed = filters[1].process(processed);
             processed = filters[2].process(processed);
-            const auto curve = formula == 0 ? std::tanh(processed * 0.85f)
-                             : formula == 1 ? std::atan(processed * 1.4f) * 0.72f
-                                            : std::tanh(processed * 1.15f);
-            processed = juce::jmap(saturation, processed, curve);
+            processed = juce::jmap(saturation, processed, tapeCurve(processed)) * compensate;
             random = random * 1664525u + 1013904223u;
             processed += (static_cast<float>(random >> 8) / 8388607.5f - 1.0f) * hiss;
             samples[sample] = processed;
@@ -1214,6 +1528,20 @@ void AnchorDSP::processValve(juce::AudioBuffer<float>& buffer, const juce::Audio
     const auto asymmetry = bias + (1.0f - harmonic) * 0.35f;
     const auto triodeOffset = std::tanh(asymmetry);
     const auto pentodeOffset = std::atan(asymmetry * (1.4f + density)) * 0.72f;
+    const auto valveStage = [&](float driven)
+    {
+        const auto shifted = driven + asymmetry;
+        const auto triode = std::tanh(shifted) - triodeOffset;
+        const auto pentode = std::atan(shifted * (1.4f + density)) * 0.72f - pentodeOffset
+                             + harmonic * 0.10f * driven * std::abs(driven);
+        auto out = topology == 0 ? triode
+                 : topology == 1 ? pentode
+                                 : std::tanh((triode + pentode) * 0.9f);
+        if (softClip) out = std::tanh(out * (1.0f + density));
+        return out;
+    };
+    // DRIVE sets how hard the valve works, not how loud it comes out.
+    const auto compensate = levelCompensation([&](float x) { return valveStage(x * driveGain); });
     for (int channel = 0; channel < channels; ++channel)
     {
         auto& filters = valveFilters[static_cast<size_t>(channel)];
@@ -1225,21 +1553,11 @@ void AnchorDSP::processValve(juce::AudioBuffer<float>& buffer, const juce::Audio
         auto* samples = buffer.getWritePointer(channel);
         for (int sample = 0; sample < samplesPerChannel; ++sample)
         {
-            auto processed = filters[0].process(samples[sample] * driveGain);
             // EVEN / ODD sets how far off centre the valve is driven. Asymmetry
             // is what makes even-order harmonics, so EVEN runs the stage
-            // off-centre and ODD runs it symmetrically. It shapes every
-            // topology; before, it only reached the pentode and so did nothing
-            // at all in the default triode setting.
-            const auto shifted = processed + asymmetry;
-            const auto triode = std::tanh(shifted) - triodeOffset;
-            const auto pentode = std::atan(shifted * (1.4f + density)) * 0.72f - pentodeOffset
-                                 + harmonic * 0.10f * processed * std::abs(processed);
-            processed = topology == 0 ? triode
-                      : topology == 1 ? pentode
-                                      : std::tanh((triode + pentode) * 0.9f);
-            if (softClip) processed = std::tanh(processed * (1.0f + density));
-            samples[sample] = filters[1].process(processed);
+            // off-centre and ODD runs it symmetrically. It shapes every topology.
+            const auto processed = valveStage(filters[0].process(samples[sample] * driveGain));
+            samples[sample] = filters[1].process(processed * compensate);
         }
     }
     const auto mix = juce::jlimit(0.0f, 1.0f, value(state, "mix", 100.0f) * 0.01f);
@@ -1271,6 +1589,13 @@ void AnchorDSP::processAnalogCompressor(juce::AudioBuffer<float>& buffer,
     float saturation = 0.0f;
     float stereoLink = 1.0f;
     bool useExternalSidechain = false;
+    // What tells the three apart: the knee, and how the recovery listens to
+    // the programme. FET: near-hard knee, release as set. Opto: soft knee and
+    // a two-stage recovery whose slow tail grows with how long it has been
+    // working. VCA: the knee switch is a real curve, AUTO is programme-dependent.
+    float kneeDb = 2.0f;
+    float programShare = 0.0f;      // how much of the recovery the slow stage owns
+    float programMinMs = 0.0f, programMaxMs = 0.0f;
     if (pluginId == "A06")
     {
         const std::array<float, 6> ratios { 2.0f, 4.0f, 8.0f, 12.0f, 20.0f, 30.0f };
@@ -1289,7 +1614,11 @@ void AnchorDSP::processAnalogCompressor(juce::AudioBuffer<float>& buffer,
         threshold = -6.0f - value(state, "peak_reduction", 35.0f) * 0.48f;
         ratio = 4.0f;
         attackMs = value(state, "response", 1.0f) < 0.5f ? 8.0f : 25.0f;
-        releaseMs = value(state, "release", 0.6f) * 1000.0f;
+        releaseMs = juce::jmax(40.0f, value(state, "release", 0.6f) * 1000.0f * 0.35f);   // the fast half of the opto cell
+        kneeDb = 10.0f;
+        programShare = 0.5f;
+        programMinMs = value(state, "release", 0.6f) * 1000.0f;
+        programMaxMs = programMinMs * 5.0f;
         makeupDb = value(state, "gain");
         saturation = value(state, "saturation", 15.0f) * 0.01f;
         stereoLink = value(state, "stereo_link", 100.0f) * 0.01f;
@@ -1297,13 +1626,20 @@ void AnchorDSP::processAnalogCompressor(juce::AudioBuffer<float>& buffer,
     else
     {
         const std::array<float, 4> ratios { 1.5f, 2.0f, 4.0f, 10.0f };
-        threshold = value(state, "threshold", -18.0f)
-                    + (value(state, "knee", 1.0f) > 0.5f ? 1.5f : 0.0f);
+        threshold = value(state, "threshold", -18.0f);
+        kneeDb = value(state, "knee", 1.0f) > 0.5f ? 12.0f : 0.0f;
         ratio = ratios[static_cast<size_t>(juce::jlimit(0, 3,
                     static_cast<int>(std::lround(value(state, "ratio", 2.0f)))) )];
         attackMs = value(state, "attack", 10.0f);
         releaseMs = value(state, "release", 0.3f) * 1000.0f;
-        if (value(state, "auto_release") > 0.5f) releaseMs = 180.0f;
+        if (value(state, "auto_release") > 0.5f)
+        {
+            // AUTO: quick after a brief grab, slow after a sustained one.
+            releaseMs = 80.0f;
+            programShare = 0.6f;
+            programMinMs = 120.0f;
+            programMaxMs = 900.0f;
+        }
         makeupDb = value(state, "makeup");
         stereoLink = value(state, "stereo_link", 100.0f) * 0.01f;
     }
@@ -1316,20 +1652,39 @@ void AnchorDSP::processAnalogCompressor(juce::AudioBuffer<float>& buffer,
     }
 
     float deepestReduction = 0.0f;
+    const auto holdReference = 0.1f * static_cast<float>(sampleRate);   // 100 ms of work counts as "sustained"
     for (int sample = 0; sample < samplesPerChannel; ++sample)
     {
         std::array<float, maxChannels> gainDb {};
         float linkedGain = 0.0f;
         for (int channel = 0; channel < channels; ++channel)
         {
+            const auto c = static_cast<size_t>(channel);
             const auto detectorChannel = useExternalSidechain ? channel + channels : channel;
-            const auto detector = dynamicsSidechainFilters[static_cast<size_t>(channel)].process(
-                buffer.getSample(detectorChannel, sample));
-            const auto envelope = analogDynamicsEnvelopes[static_cast<size_t>(channel)].processSample(detector);
-            gainDb[static_cast<size_t>(channel)] = DynamicsGainComputer::gainDecibels(
+            const auto detector = dynamicsSidechainFilters[c].process(buffer.getSample(detectorChannel, sample));
+            const auto envelope = analogDynamicsEnvelopes[c].processSample(detector);
+            auto wanted = DynamicsGainComputer::gainDecibels(
                 juce::Decibels::gainToDecibels(envelope, -120.0f), threshold, ratio, -36.0f,
-                DynamicsGainComputer::Mode::compress);
-            linkedGain = juce::jmin(linkedGain, gainDb[static_cast<size_t>(channel)]);
+                DynamicsGainComputer::Mode::compress, kneeDb);
+            if (programShare > 0.0f)
+            {
+                // The slow stage follows the reduction down at once and lets go
+                // over a time that stretches with how long it has been holding.
+                auto& slow = analogProgramDb[c];
+                auto& hold = analogHoldSamples[c];
+                if (wanted < slow) { slow = wanted; hold = juce::jmin(hold + 1.0f, 1.0e7f); }
+                else
+                {
+                    const auto stretch = juce::jlimit(0.0f, 1.0f, hold / (holdReference * 10.0f));
+                    const auto releaseFor = juce::jmap(stretch, programMinMs, programMaxMs);
+                    const auto coefficient = std::exp(-1.0f / (0.001f * releaseFor * static_cast<float>(sampleRate)));
+                    slow = wanted + coefficient * (slow - wanted);
+                    hold = juce::jmax(0.0f, hold - 0.25f);
+                }
+                wanted = juce::jmap(programShare, wanted, slow);
+            }
+            gainDb[c] = wanted;
+            linkedGain = juce::jmin(linkedGain, gainDb[c]);
         }
         for (int channel = 0; channel < channels; ++channel)
         {
@@ -1362,6 +1717,9 @@ void AnchorDSP::processPassiveEq(juce::AudioBuffer<float>& buffer,
     const auto channels = juce::jmin<int>(buffer.getNumChannels(), static_cast<int>(maxChannels));
     const auto tube = value(state, "output_stage") < 0.5f;
     const auto drive = value(state, "drive", 10.0f) * 0.01f;
+    // The output stage is driven by DRIVE and brought back to unity at a mixing level.
+    const auto stageCurve = [tube](float x) { return tube ? std::tanh(x * 1.15f) / 1.05f : std::atan(x * 1.1f) * 0.92f; };
+    const auto compensate = levelCompensation([&](float x) { const auto driven = x * (1.0f + drive * 2.0f); return juce::jmap(drive, driven, stageCurve(driven)); });
     for (int channel = 0; channel < channels; ++channel)
     {
         // The passive design's boost and cut are separate networks sharing one
@@ -1384,9 +1742,7 @@ void AnchorDSP::processPassiveEq(juce::AudioBuffer<float>& buffer,
         {
             auto processed = samples[sample] * (1.0f + drive * 2.0f);
             for (auto& filter : filters) processed = filter.process(processed);
-            const auto colored = tube ? std::tanh(processed * 1.15f) / 1.05f
-                                      : std::atan(processed * 1.1f) * 0.92f;
-            samples[sample] = juce::jmap(drive, processed, colored);
+            samples[sample] = juce::jmap(drive, processed, stageCurve(processed)) * compensate;
         }
     }
     buffer.applyGain(gainFromDb(value(state, "output")));
@@ -1484,7 +1840,7 @@ void AnchorDSP::processPlate(juce::AudioBuffer<float>& buffer,
             random = random * 1664525u + 1013904223u;
             auto wet = (taps[0] + taps[1] - taps[2] + taps[3]) * 0.24f;
             wet += (static_cast<float>(random >> 8) / 8388607.5f - 1.0f) * noiseAmount;
-            wet = std::tanh(wet * 1.2f) * 0.85f;
+            wet = std::tanh(wet * 1.2f) * 2.4f;
             output[sample] = plateToneFilters[static_cast<size_t>(channel)][2].process(
                 plateToneFilters[static_cast<size_t>(channel)][1].process(
                     plateToneFilters[static_cast<size_t>(channel)][0].process(wet)));
@@ -1503,6 +1859,8 @@ void AnchorDSP::processPlate(juce::AudioBuffer<float>& buffer,
     // Mix against the untouched input, output trim on the processed signal only,
     // then a click-free bypass crossfade back to the untouched input.
     const auto mix = juce::jlimit(0.0f, 1.0f, value(state, "mix", 100.0f) * 0.01f);
+    const auto plateDryGain = std::cos(mix * juce::MathConstants<float>::halfPi);
+    const auto plateWetGain = std::sin(mix * juce::MathConstants<float>::halfPi);
     const auto outputGain = gainFromDb(value(state, "output"));
     for (int channel = 0; channel < channels; ++channel)
     {
@@ -1511,7 +1869,7 @@ void AnchorDSP::processPlate(juce::AudioBuffer<float>& buffer,
         auto bypass = plateBypass;
         for (int sample = 0; sample < samplesPerChannel; ++sample)
         {
-            const auto processed = (dry[sample] * inputGain + mix * (wet[sample] - dry[sample] * inputGain)) * outputGain;
+            const auto processed = (dry[sample] * inputGain * plateDryGain + wet[sample] * plateWetGain) * outputGain;
             const auto amount = bypass.getNextValue();
             wet[sample] = processed + amount * (dry[sample] - processed);
         }
@@ -1522,63 +1880,142 @@ void AnchorDSP::processPlate(juce::AudioBuffer<float>& buffer,
 void AnchorDSP::processLimiter(juce::AudioBuffer<float>& buffer,
                                const juce::AudioProcessorValueTreeState& state)
 {
+    // Signal flow: input -> drive -> true-peak detector -> look-ahead gain ->
+    // ceiling -> loudness meter. The detector interpolates between samples,
+    // so the ceiling holds for what a converter reconstructs, not only for
+    // the samples themselves. TARGET LUFS is a real BS.1770 measurement of
+    // the output; the drive is trimmed slowly toward it.
     const auto samples = buffer.getNumSamples();
     const auto channels = juce::jmin<int>(buffer.getNumChannels(), static_cast<int>(maxChannels));
+    if (samples <= 0 || channels <= 0) return;
     for (int channel = 0; channel < channels; ++channel)
-        juce::FloatVectorOperations::copy(dryBuffer.data() + channel * samples,
-                                          buffer.getReadPointer(channel), samples);
-    const auto targetOffset = value(state, "target_lufs", -9.0f) + 9.0f;
-    const auto drive = gainFromDb(-value(state, "threshold", -8.0f) + targetOffset);
-    const auto ceiling = gainFromDb(value(state, "ceiling", -1.0f));
-    const auto lookahead = static_cast<size_t>(std::lround(value(state, "lookahead", 1.0f) * 0.001 * sampleRate));
+        juce::FloatVectorOperations::copy(dryBuffer.data() + channel * samples, buffer.getReadPointer(channel), samples);
+
+    const auto thresholdDb = value(state, "threshold", -8.0f);
+    const auto ceilingDb = value(state, "ceiling", -1.0f);
+    const auto ceiling = gainFromDb(ceilingDb);
+    const auto targetLufs = value(state, "target_lufs", -14.0f);
+    const auto targetOn = value(state, "target_enable") > 0.5f;
+    const auto lookaheadMs = value(state, "lookahead", 1.0f);
     auto releaseMs = value(state, "release", 250.0f);
-    if (value(state, "release_mode") < 0.5f) releaseMs *= 0.7f;
-    const auto style = static_cast<int>(std::lround(value(state, "style", 1.0f)));
-    releaseMs *= std::array<float, 4> { 1.35f, 1.0f, 0.72f, 0.5f }[static_cast<size_t>(juce::jlimit(0, 3, style))];
-    const auto releaseCoefficient = std::exp(-1.0f / (0.001f * releaseMs * static_cast<float>(sampleRate)));
-    const auto link = value(state, "stereo_link", 100.0f) * 0.01f;
-    const auto preserve = value(state, "transient_preserve", 40.0f) * 0.002f;
+    const auto adaptive = value(state, "release_mode") < 0.5f;
+    const auto style = juce::jlimit(0, 3, static_cast<int>(std::lround(value(state, "style", 1.0f))));
+    releaseMs *= std::array<float, 4> { 1.35f, 1.0f, 0.72f, 0.5f }[static_cast<size_t>(style)];
+    const auto link = juce::jlimit(0.0f, 1.0f, value(state, "stereo_link", 100.0f) * 0.01f);
+    const auto preserve = juce::jlimit(0.0f, 1.0f, value(state, "transient_preserve", 40.0f) * 0.01f);
     const auto truePeak = value(state, "true_peak", 1.0f) > 0.5f;
     const auto oversamplingIndex = juce::jlimit(0, 4, static_cast<int>(std::lround(value(state, "oversampling", 3.0f))));
-    const auto detectorSteps = truePeak ? (1 << oversamplingIndex) : 1;
     const auto delta = value(state, "delta") > 0.5f;
 
+    // 1x, 2x, 4x, 8x, 16x phases of interpolation. Off means sample peaks.
+    const auto phases = truePeak ? (1 << oversamplingIndex) : 1;
+    for (auto& detector : limiterDetectors) detector.setPhases(phases);
+    const auto window = static_cast<int>(std::lround(lookaheadMs * 0.001 * sampleRate));
+    for (auto& stage : limiterLookahead) stage.setWindow(window);
+    // The detector reports the peak around the sample eight back, so the
+    // audio is delayed by the window plus that, and the host is told the total.
+    const auto detectorDelay = dsp::TruePeakDetector::tapsPerPhase / 2;
+    const auto totalDelay = window + detectorDelay;
+    heritageLatency = totalDelay;
+
+    // Release: the slow path is the control; the fast path lets short
+    // transients through, blended by TRANSIENT PRESERVE. Adaptive release
+    // speeds up after brief reductions and slows after sustained ones.
+    const auto slowCoefficient = std::exp(-1.0f / (0.001f * juce::jmax(5.0f, releaseMs) * static_cast<float>(sampleRate)));
+    const auto fastCoefficient = std::exp(-1.0f / (0.001f * 12.0f * static_cast<float>(sampleRate)));
+
+    // TARGET LUFS: measure the output, nudge the drive toward the target. The
+    // correction is bounded and slow, so it is a trim, never a pump.
+    // The trim is revised every 10 ms on a counter that runs across blocks, so
+    // the result does not depend on the host's buffer size.
+    const auto trimEvery = juce::jmax(1, static_cast<int>(std::lround(0.010 * sampleRate)));
+    const auto trimCoefficient = static_cast<float>(1.0 - std::exp(-trimEvery / (2.5 * sampleRate)));
+    // The drive itself glides over 10 ms, so neither a trim revision nor a
+    // threshold move steps the audio.
+    auto driveTarget = gainFromDb(-thresholdDb + limiterLoudnessTrim);
+    if (limiterDrive < 0.0f) limiterDrive = driveTarget;
+    const auto driveSmoothing = static_cast<float>(1.0 - std::exp(-1.0 / (0.010 * sampleRate)));
+
+    float deepest = 1.0f;
     for (int sample = 0; sample < samples; ++sample)
     {
-        std::array<float, maxChannels> peaks {};
-        float linkedPeak = 0.0f;
+        if (++limiterTrimCounter >= trimEvery)
+        {
+            limiterTrimCounter = 0;
+            const auto measured = limiterOutputMeter.shortTermLufs();
+            if (! targetOn)
+            {
+                // TARGET off: any trim glides back to nothing.
+                limiterLoudnessTrim += (0.0f - limiterLoudnessTrim) * trimCoefficient;
+                driveTarget = gainFromDb(-thresholdDb + limiterLoudnessTrim);
+            }
+            else if (measured > -60.0f)
+            {
+                const auto wanted = juce::jlimit(-12.0f, 12.0f, targetLufs - measured + limiterLoudnessTrim);
+                limiterLoudnessTrim += (wanted - limiterLoudnessTrim) * trimCoefficient;
+                driveTarget = gainFromDb(-thresholdDb + limiterLoudnessTrim);
+            }
+            limiterMeasuredLufs.store(measured, std::memory_order_relaxed);
+        }
+        limiterDrive += driveSmoothing * (driveTarget - limiterDrive);
+        const auto drive = limiterDrive;
+        std::array<float, maxChannels> desired { 1.0f, 1.0f };
+        float linkedDesired = 1.0f;
         for (int channel = 0; channel < channels; ++channel)
         {
-            const auto current = buffer.getSample(channel, sample) * drive;
-            peaks[static_cast<size_t>(channel)] = std::abs(current);
-            if (truePeak)
-                for (int step = 1; step < detectorSteps; ++step)
-                {
-                    const auto fraction = static_cast<float>(step) / static_cast<float>(detectorSteps);
-                    const auto interpolated = juce::jmap(fraction, limiterPrevious[static_cast<size_t>(channel)], current);
-                    peaks[static_cast<size_t>(channel)] = juce::jmax(peaks[static_cast<size_t>(channel)], std::abs(interpolated));
-                }
-            limiterPrevious[static_cast<size_t>(channel)] = current;
-            linkedPeak = juce::jmax(linkedPeak, peaks[static_cast<size_t>(channel)]);
-            auto& delay = limiterDelay[static_cast<size_t>(channel)];
-            delay[limiterPosition[static_cast<size_t>(channel)]] = current;
+            const auto c = static_cast<size_t>(channel);
+            const auto driven = buffer.getSample(channel, sample) * drive;
+            limiterDelay[c][limiterPosition[c]] = driven;
+            const auto peak = limiterDetectors[c].push(driven);
+            desired[c] = peak > ceiling ? ceiling / peak : 1.0f;
+            linkedDesired = juce::jmin(linkedDesired, desired[c]);
         }
+
         for (int channel = 0; channel < channels; ++channel)
         {
-            const auto detector = juce::jmap(link, peaks[static_cast<size_t>(channel)], linkedPeak);
-            auto desired = detector > ceiling ? ceiling / detector : 1.0f;
-            desired = juce::jmin(1.0f, desired + preserve * (1.0f - desired));
-            auto& gain = limiterGain[static_cast<size_t>(channel)];
-            gain = desired < gain ? desired : desired + releaseCoefficient * (gain - desired);
-            auto& delay = limiterDelay[static_cast<size_t>(channel)];
-            const auto read = (limiterPosition[static_cast<size_t>(channel)] + delay.size()
-                               - juce::jmin(lookahead, delay.size() - 1)) % delay.size();
-            const auto limited = juce::jlimit(-ceiling, ceiling, delay[read] * gain);
-            const auto dry = dryBuffer[static_cast<size_t>(channel * samples + sample)];
-            buffer.setSample(channel, sample, delta ? dry - limited : limited);
-            limiterPosition[static_cast<size_t>(channel)] = (limiterPosition[static_cast<size_t>(channel)] + 1) % delay.size();
+            const auto c = static_cast<size_t>(channel);
+            const auto wanted = juce::jmin(desired[c], juce::jmap(link, 1.0f, linkedDesired));
+
+            // Two release envelopes, each only ever at or below what is wanted.
+            auto& slow = limiterGain[c];
+            auto& fast = limiterFastGain[c];
+            auto& hold = limiterHold[c];
+            if (wanted < slow) { slow = wanted; hold = juce::jmin(hold + 1.0f, 1.0e6f); }
+            else
+            {
+                const auto stretch = juce::jlimit(0.25f, 2.0f, hold / (0.05f * static_cast<float>(sampleRate)));
+                const auto coefficient = adaptive
+                    ? std::exp(-1.0f / (0.001f * juce::jlimit(20.0f, 2000.0f, releaseMs * stretch) * static_cast<float>(sampleRate)))
+                    : slowCoefficient;
+                slow = wanted + coefficient * (slow - wanted);
+                hold = juce::jmax(0.0f, hold - 0.5f);
+            }
+            fast = wanted < fast ? wanted : wanted + fastCoefficient * (fast - wanted);
+            const auto blended = juce::jmap(preserve, slow, fast);
+
+            // The look-ahead makes the reduction arrive before the peak, smoothly.
+            const auto applied = limiterLookahead[c].push(blended);
+            deepest = juce::jmin(deepest, applied);
+
+            auto& delay = limiterDelay[c];
+            const auto back = static_cast<size_t>(juce::jmin<int>(totalDelay, static_cast<int>(delay.size()) - 1));
+            const auto read = (limiterPosition[c] + delay.size() - back) % delay.size();
+            // The safety clamp should never engage; the check measures that it does not.
+            const auto limited = juce::jlimit(-ceiling, ceiling, delay[read] * applied);
+            limiterPosition[c] = (limiterPosition[c] + 1) % delay.size();
+
+            // The dry path is delayed by the same amount, so DELTA lines up.
+            auto& dry = limiterDry[c];
+            dry[limiterDryPosition[c]] = dryBuffer[static_cast<size_t>(channel * samples + sample)];
+            const auto dryRead = (limiterDryPosition[c] + dry.size() - back) % dry.size();
+            const auto alignedDry = dry[dryRead];
+            limiterDryPosition[c] = (limiterDryPosition[c] + 1) % dry.size();
+
+            buffer.setSample(channel, sample, delta ? alignedDry - limited : limited);
         }
+        limiterOutputMeter.push(buffer.getSample(0, sample), channels > 1 ? buffer.getSample(1, sample) : buffer.getSample(0, sample));
     }
+    analogGainReduction.store(juce::Decibels::gainToDecibels(deepest, -60.0f), std::memory_order_relaxed);
 }
 
 void AnchorDSP::processDeesser(juce::AudioBuffer<float>& buffer,
@@ -1741,9 +2178,9 @@ void AnchorDSP::processFrequencyShaper(juce::AudioBuffer<float>& buffer,
     float previous=20.0f;
     for(int x=0;x<5;++x){const auto id="xover."+juce::String(x+1).paddedLeft('0',2)+".frequency";const auto maximum=static_cast<float>(sampleRate*.44);const auto frequency=juce::jlimit(juce::jmin(maximum,previous*1.25f),maximum,value(state,id,1000.0f));previous=frequency;
         for(int c=0;c<channels;++c){const auto sourceSlot=spectraBands+static_cast<size_t>(x&1),destinationSlot=spectraBands+static_cast<size_t>((x+1)&1);const auto*source=scratch(c,sourceSlot);auto*low=scratch(c,static_cast<size_t>(x));auto*high=scratch(c,destinationSlot);auto&lp=spectraLowPass[static_cast<size_t>(c)][static_cast<size_t>(x)];auto&hp=spectraHighPass[static_cast<size_t>(c)][static_cast<size_t>(x)];for(auto&f:lp)f.setLowPass(sampleRate,frequency);for(auto&f:hp)f.setHighPass(sampleRate,frequency);for(int i=0;i<samples;++i){auto l=source[i],h=source[i];for(auto&f:lp)l=f.process(l);for(auto&f:hp)h=f.process(h);low[i]=l;high[i]=h;}}}
-    for(int c=0;c<channels;++c)juce::FloatVectorOperations::copy(scratch(c,5),scratch(c,spectraBands+1),samples);
+    for(int c=0;c<channels;++c){juce::FloatVectorOperations::copy(scratch(c,5),scratch(c,spectraBands+1),samples);juce::FloatVectorOperations::clear(scratch(c,spectraBands),samples);}
     bool anySolo=false;for(int z=0;z<6;++z)anySolo=anySolo||value(state,"zone."+juce::String(z+1).paddedLeft('0',2)+".solo")>.5f;
-    for(int z=0;z<6;++z){const auto prefix="zone."+juce::String(z+1).paddedLeft('0',2);const auto enabled=value(state,prefix+".enabled",1)>.5f;const auto solo=value(state,prefix+".solo")>.5f;const auto amount=value(state,prefix+".harmonics")/48.0f;const auto density=value(state,prefix+".density",50)*.01f;for(int c=0;c<channels;++c){auto*b=scratch(c,static_cast<size_t>(z));if(!enabled||(anySolo&&!solo)){juce::FloatVectorOperations::clear(b,samples);continue;}for(int i=0;i<samples;++i){const auto dry=b[i];const auto wet=std::tanh(dry*(1.0f+amount*(2.0f+density*4.0f)));b[i]=juce::jmap(amount,dry,wet);}}if(channels==2){const auto width=value(state,prefix+".width",100)*.01f;auto*l=scratch(0,static_cast<size_t>(z));auto*r=scratch(1,static_cast<size_t>(z));for(int i=0;i<samples;++i){const auto m=(l[i]+r[i])*.5f,s=(l[i]-r[i])*.5f*width;l[i]=m+s;r[i]=m-s;}}}
+    for(int z=0;z<6;++z){const auto prefix="zone."+juce::String(z+1).paddedLeft('0',2);const auto enabled=value(state,prefix+".enabled",1)>.5f;const auto solo=value(state,prefix+".solo")>.5f;const auto amount=value(state,prefix+".harmonics")/48.0f;const auto density=value(state,prefix+".density",50)*.01f;for(int c=0;c<channels;++c){auto*b=scratch(c,static_cast<size_t>(z));if(!enabled||(anySolo&&!solo)){juce::FloatVectorOperations::clear(b,samples);continue;}auto*split=scratch(c,spectraBands);for(int i=0;i<samples;++i){const auto dry=b[i];split[i]+=dry;const auto wet=std::tanh(dry*(1.0f+amount*(2.0f+density*4.0f)));b[i]=juce::jmap(amount,dry,wet);}}if(channels==2){const auto width=value(state,prefix+".width",100)*.01f;auto*l=scratch(0,static_cast<size_t>(z));auto*r=scratch(1,static_cast<size_t>(z));for(int i=0;i<samples;++i){const auto m=(l[i]+r[i])*.5f,s=(l[i]-r[i])*.5f*width;l[i]=m+s;r[i]=m-s;}}}
     const auto wetMix=value(state,"global_mix",50)*.01f,direct=gainFromDb(value(state,"direct"));
     const auto punch=value(state,"punch")*.01f;
     float harmonicTotal=0.0f;
@@ -1755,11 +2192,11 @@ void AnchorDSP::processFrequencyShaper(juce::AudioBuffer<float>& buffer,
         analogDynamicsEnvelopes[static_cast<size_t>(c)].setAttackRelease(1.0f,80.0f);
         for(int i=0;i<samples;++i)
         {
-            float wet=0;for(int z=0;z<6;++z)wet+=scratch(c,static_cast<size_t>(z))[i];
+            float wet=0;for(int z=0;z<6;++z)wet+=scratch(c,static_cast<size_t>(z))[i];const auto split=scratch(c,spectraBands)[i];
             const auto envelope=analogDynamicsEnvelopes[static_cast<size_t>(c)].processSample(dry[i]);
             const auto transient=juce::jmax(0.0f,std::abs(dry[i])-envelope);
             wet*=automaticGain*juce::jmax(0.0f,1.0f+punch*transient*4.0f);
-            out[i]=dry[i]*direct+wet*wetMix;
+            out[i]=split*(1.0f-wetMix)+wet*wetMix+dry[i]*direct;
         }
     }
 }
@@ -1926,6 +2363,9 @@ void AnchorDSP::processSpaceReverb(juce::AudioBuffer<float>& buffer,
     const auto duck = juce::jlimit(0.0f, 1.0f, value(state, "duck", 20.0f) * 0.01f);
     const auto width = value(state, "width", 120.0f) * 0.01f;
     const auto mix = juce::jlimit(0.0f, 1.0f, value(state, "mix", 25.0f) * 0.01f);
+    // Equal-power crossfade: turning MIX up never dips the level.
+    const auto spaceDryGain = std::cos(mix * juce::MathConstants<float>::halfPi);
+    const auto spaceWetGain = std::sin(mix * juce::MathConstants<float>::halfPi);
 
     static constexpr std::array<double, spaceLineCount> lineSeconds { 0.0297, 0.0371, 0.0411, 0.0437, 0.0533, 0.0599, 0.0677, 0.0731 };
     static constexpr std::array<std::array<double, 4>, 2> diffuserSeconds {{ { 0.00477, 0.00359, 0.01273, 0.00931 },
@@ -2067,13 +2507,13 @@ void AnchorDSP::processSpaceReverb(juce::AudioBuffer<float>& buffer,
         {
             const auto wetLeft = plateToneFilters[0][0].process(wet[0]) * ducking;
             const auto wetRight = plateToneFilters[1][0].process(wet[1]) * ducking;
-            left[i] = dry[0] + mix * (wetLeft - dry[0]);
-            right[i] = dry[1] + mix * (wetRight - dry[1]);
+            left[i] = dry[0] * spaceDryGain + wetLeft * spaceWetGain;
+            right[i] = dry[1] * spaceDryGain + wetRight * spaceWetGain;
         }
         else
         {
             const auto wetMono = plateToneFilters[0][0].process(middle) * ducking;
-            left[i] = dry[0] + mix * (wetMono - dry[0]);
+            left[i] = dry[0] * spaceDryGain + wetMono * spaceWetGain;
         }
     }
     spacePhase = std::fmod(spacePhase, juce::MathConstants<double>::twoPi);

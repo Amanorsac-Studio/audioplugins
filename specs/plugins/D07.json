@@ -35,7 +35,7 @@
       "label": "direct\nDirect",
       "type": "float",
       "range_or_values": "-60 to 0 dB",
-      "default": "0 dB",
+      "default": "-60 dB",
       "automatable": true
     },
     {

@@ -31,7 +31,8 @@
         "transient_preserve": 60,
         "oversampling": "8x",
         "true_peak": true,
-        "target_lufs": -14
+        "target_lufs": -14,
+        "target_enable": true
       }
     },
     {
@@ -50,7 +51,8 @@
         "transient_preserve": 50,
         "target_lufs": -14,
         "true_peak": true,
-        "oversampling": "8x"
+        "oversampling": "8x",
+        "target_enable": true
       }
     },
     {
@@ -70,7 +72,8 @@
         "style": "dense",
         "transient_preserve": 25,
         "target_lufs": -7,
-        "oversampling": "16x"
+        "oversampling": "16x",
+        "target_enable": true
       }
     },
     {
@@ -87,7 +90,8 @@
         "release": 90,
         "style": "punch",
         "transient_preserve": 45,
-        "target_lufs": -8
+        "target_lufs": -8,
+        "target_enable": true
       }
     },
     {
@@ -172,7 +176,8 @@
         "release": 260,
         "style": "balanced",
         "transient_preserve": 40,
-        "target_lufs": -16
+        "target_lufs": -16,
+        "target_enable": true
       }
     },
     {

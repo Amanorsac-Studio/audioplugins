@@ -137,6 +137,46 @@ struct Response
     }
 };
 
+/** A band as the engine builds it: one section, or a Butterworth cascade for
+    the steeper cut slopes. */
+struct BandResponse
+{
+    std::vector<Response> stages;
+
+    [[nodiscard]] double magnitude(double rate, double f) const
+    {
+        double m = 1.0;
+        for (const auto& stage : stages) m *= stage.magnitude(rate, f);
+        return m;
+    }
+
+    static BandResponse single(Response r) { return { { r } }; }
+
+    /** The same section count and Q spread as AnchorDSP::setPrismStage. */
+    static BandResponse cut(bool high, double rate, double f, double q, double slopeDbPerOctave)
+    {
+        BandResponse out;
+        if (slopeDbPerOctave < 9.0)
+        {
+            // first order: a 6 dB/oct one-pole, drawn from its exact response
+            const auto k = std::tan(juce::MathConstants<double>::pi * juce::jlimit(10.0, rate * 0.49, f) / rate);
+            const auto a0 = 1.0 + k;
+            out.stages.push_back(high ? Response::make(1.0, -1.0, 0.0, a0, (k - 1.0), 0.0)
+                                      : Response::make(k, k, 0.0, a0, (k - 1.0), 0.0));
+            return out;
+        }
+        const auto stages = juce::jlimit(1, 8, juce::roundToInt(slopeDbPerOctave / 12.0));
+        for (int stage = 0; stage < stages; ++stage)
+        {
+            const auto angle = (2.0 * stage + 1.0) * juce::MathConstants<double>::pi / (4.0 * stages);
+            auto stageQ = 1.0 / (2.0 * std::sin(angle));
+            if (stage == stages - 1) stageQ *= q / 0.7071;
+            out.stages.push_back(high ? Response::highPass(rate, f, stageQ) : Response::lowPass(rate, f, stageQ));
+        }
+        return out;
+    }
+};
+
 // ------------------------------------------------------------------ analyser
 /** A smoothed FFT magnitude spectrum in dB, fed from the tap. */
 class Analyser
@@ -573,7 +613,7 @@ private:
     [[nodiscard]] bool isCut(int s) const { const auto t = type(s); return t >= 3 && t <= 6; }
 
     /** One band's shape. `live` adds what the dynamics are doing right now. */
-    [[nodiscard]] Response response(int s, bool live) const
+    [[nodiscard]] BandResponse response(int s, bool live) const
     {
         const auto f = static_cast<double>(raw(slotId("band", s, "frequency"), 1000.0f));
         const auto q = static_cast<double>(raw(slotId("band", s, "q"), 1.0f));
@@ -582,19 +622,20 @@ private:
         {
             // FLUX sits flat until the music pushes it; "set" shows its reach.
             const auto reach = live ? activity : static_cast<double>(raw(slotId("band", s, "range"), -4.0f));
-            return Response::peak(displayRate, f, q, reach);
+            return BandResponse::single(Response::peak(displayRate, f, q, reach));
         }
+        const auto slope = static_cast<double>(raw(slotId("band", s, "slope"), 24.0f));
         const auto gain = static_cast<double>(raw(slotId("band", s, "gain"))) + activity;
         switch (type(s))
         {
-            case 1: return Response::lowShelf(displayRate, f, gain);
-            case 2: return Response::highShelf(displayRate, f, gain);
-            case 3: return Response::highPass(displayRate, f, q);
-            case 4: return Response::lowPass(displayRate, f, q);
-            case 5: return Response::notch(displayRate, f, q);
-            case 6: return Response::bandPass(displayRate, f, q);
-            case 7: return Response::peak(displayRate, f, q, gain * 0.5);
-            default: return Response::peak(displayRate, f, q, gain);
+            case 1: return BandResponse::single(Response::lowShelf(displayRate, f, gain));
+            case 2: return BandResponse::single(Response::highShelf(displayRate, f, gain));
+            case 3: return BandResponse::cut(true, displayRate, f, q, slope);
+            case 4: return BandResponse::cut(false, displayRate, f, q, slope);
+            case 5: return BandResponse::single(Response::notch(displayRate, f, q));
+            case 6: return BandResponse::single(Response::bandPass(displayRate, f, q));
+            case 7: return BandResponse::single(Response::peak(displayRate, f, q, gain * 0.5));
+            default: return BandResponse::single(Response::peak(displayRate, f, q, gain));
         }
     }
 

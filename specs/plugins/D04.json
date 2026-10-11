@@ -35,7 +35,7 @@
       "label": "threshold\nThreshold",
       "type": "float",
       "range_or_values": "-36 to 0 dB",
-      "default": "-8 dB",
+      "default": "0 dB",
       "automatable": true
     },
     {
@@ -95,6 +95,14 @@
       "automatable": true
     },
     {
+      "id": "target_enable\nTarget",
+      "label": "target_enable\nTarget",
+      "type": "bool",
+      "range_or_values": "Off / On",
+      "default": "False",
+      "automatable": true
+    },
+    {
       "id": "true_peak\nTrue Peak",
       "label": "true_peak\nTrue Peak",
       "type": "bool",
@@ -123,7 +131,7 @@
       "label": "target_lufs\nTarget LUFS",
       "type": "float",
       "range_or_values": "-24 to -5 LUFS",
-      "default": "-9 LUFS",
+      "default": "-14 LUFS",
       "automatable": true
     }
   ],
