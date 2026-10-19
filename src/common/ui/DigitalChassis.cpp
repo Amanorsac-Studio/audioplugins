@@ -334,6 +334,31 @@ float meterDb(float y)
 }
 
 // ------------------------------------------------------------------ surface
+/** Drag to adjust, double-click to type an exact value, Ctrl-click to reset.
+    The analog knobs use the same gestures, so switching families changes nothing. */
+class ValueSlider final : public juce::Slider
+{
+public:
+    using juce::Slider::Slider;
+    double resetValue = 0.0;
+    std::function<void()> onTypeValue;
+
+    void mouseDoubleClick(const juce::MouseEvent&) override
+    {
+        if (onTypeValue) onTypeValue();
+    }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isCommandDown())
+        {
+            setValue(resetValue, juce::sendNotificationSync);
+            return;
+        }
+        juce::Slider::mouseDown(event);
+    }
+};
+
 class DigitalChassis::Surface final : public juce::Component
 {
 public:
@@ -360,10 +385,19 @@ public:
         addAndMakeVisible(next);
         addAndMakeVisible(presetArea);
         addAndMakeVisible(dots);
-        prev.setBounds(1090, 26, 50, 54);
-        next.setBounds(1400, 26, 50, 54);
-        presetArea.setBounds(1140, 26, 260, 54);
-        dots.setBounds(1470, 28, 36, 50);
+        prev.setBounds(972, 26, 40, 54);
+        next.setBounds(1230, 26, 40, 54);
+        presetArea.setBounds(1016, 26, 210, 54);
+        dots.setBounds(1480, 28, 36, 50);
+        addAndMakeVisible(abButton);
+        addAndMakeVisible(undoButton);
+        addAndMakeVisible(redoButton);
+        abButton.setBounds(1278, 32, 40, 42);
+        undoButton.setBounds(1322, 32, 52, 42);
+        redoButton.setBounds(1378, 32, 52, 42);
+        abButton.onClick = [this] { if (auto* m = manager()) { m->toggleAB(); refresh(); } };
+        undoButton.onClick = [this] { processor.undoManager.undo(); refresh(); };
+        redoButton.onClick = [this] { processor.undoManager.redo(); refresh(); };
         prev.onClick = [this] { if (auto* m = manager()) { m->loadPrevious(); refresh(); } };
         next.onClick = [this] { if (auto* m = manager()) { m->loadNext(); refresh(); } };
         presetArea.onClick = [this] { showPresetMenu(); };
@@ -405,7 +439,7 @@ private:
     struct Control
     {
         juce::String id, label;
-        std::unique_ptr<juce::Slider> slider;
+        std::unique_ptr<ValueSlider> slider;
         std::unique_ptr<juce::ComboBox> combo;
         std::unique_ptr<PillToggle> toggle;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sliderAttachment;
@@ -632,7 +666,7 @@ private:
             }
             else
             {
-                control.slider = std::make_unique<juce::Slider>(juce::Slider::RotaryHorizontalVerticalDrag,
+                control.slider = std::make_unique<ValueSlider>(juce::Slider::RotaryHorizontalVerticalDrag,
                                                                 juce::Slider::NoTextBox);
                 control.slider->getProperties().set("accent", static_cast<juce::int64>(section.accent.getARGB()));
                 control.slider->getProperties().set("bipolar", descriptor->minimum < -0.001f && descriptor->maximum > 0.001f);
@@ -643,7 +677,12 @@ private:
                 addAndMakeVisible(*control.slider);
                 control.sliderAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
                     processor.state, control.id, *control.slider);
-                control.slider->setDoubleClickReturnValue(true, descriptor->defaultValue);
+                control.slider->setDoubleClickReturnValue(false, 0.0);
+                control.slider->resetValue = descriptor->defaultValue;
+                control.slider->onTypeValue = [this, target = control.slider.get(), title = control.label, unit = descriptor->unit]
+                {
+                    typeValue(target, title, unit);
+                };
                 control.slider->onValueChange = [this] { repaint(); };
             }
         }
@@ -684,12 +723,36 @@ private:
 
     void refresh()
     {
+        undoButton.setEnabled(processor.undoManager.canUndo());
+        redoButton.setEnabled(processor.undoManager.canRedo());
         if (auto* m = manager()) shownPreset = m->currentName();
         refreshEnablement();
         repaint();
     }
 
     // ------------------------------------------------------------------ menus
+    /** Opens a small box holding the exact value; Set writes it through the slider. */
+    void typeValue(juce::Slider* slider, const juce::String& title, const juce::String& unit)
+    {
+        if (slider == nullptr) return;
+        auto* window = new juce::AlertWindow("Set " + title,
+                                             "Type a value" + (unit.isEmpty() ? juce::String() : " in " + unit) + ".",
+                                             juce::MessageBoxIconType::NoIcon, this);
+        window->addTextEditor("value", juce::String(slider->getValue(), 2));
+        window->addButton("Set", 1, juce::KeyPress(juce::KeyPress::returnKey));
+        window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        juce::Component::SafePointer<Surface> safe(this);
+        juce::Component::SafePointer<juce::Slider> target(slider);
+        window->enterModalState(true, juce::ModalCallbackFunction::create([safe, target, window](int result)
+        {
+            if (safe == nullptr || target == nullptr || result != 1) return;
+            const auto text = window->getTextEditorContents("value").trim();
+            if (text.isEmpty()) return;
+            target->setValue(text.getDoubleValue(), juce::sendNotificationSync);
+            safe->repaint();
+        }), true);
+    }
+
     void showPresetMenu()
     {
         auto* m = manager();
@@ -697,6 +760,7 @@ private:
 
         juce::PopupMenu menu;
         const auto& items = m->presets();
+        menu.addItem(1, "Default", true, m->currentIndex() == 0);
         for (const auto& category : m->categories())
         {
             juce::PopupMenu sub;
@@ -732,7 +796,13 @@ private:
             if (result == 1) safe->askForPresetName();
             if (result == 2) { auto folder = m->userDirectory(); folder.createDirectory(); folder.startAsProcess(); }
             if (result == 3) m->copyToClipboard();
-            if (result == 4) { m->pasteFromClipboard(); safe->refresh(); }
+            if (result == 4)
+            {
+                juce::String error;
+                if (m->pasteFromClipboard(&error)) safe->refresh();
+                else juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Settings not pasted",
+                                                            error.isEmpty() ? juce::String("The clipboard does not hold settings for this plug-in.") : error);
+            }
         });
     }
 
@@ -746,7 +816,17 @@ private:
         window->enterModalState(true, juce::ModalCallbackFunction::create([safe, window](int result)
         {
             if (safe == nullptr || result != 1) return;
-            if (auto* m = safe->manager()) m->save(window->getTextEditorContents("name"), "Amanorsac Studio", {});
+            if (auto* m = safe->manager())
+            {
+                juce::String error;
+                const auto name = window->getTextEditorContents("name").trim();
+                if (m->save(name, "Amanorsac Studio", {}, &error))
+                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Preset saved",
+                                                           "\"" + name + "\" is in your presets folder.");
+                else
+                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Preset not saved",
+                                                           error.isEmpty() ? juce::String("That name could not be used.") : error);
+            }
             safe->refresh();
         }), true);
     }
@@ -784,16 +864,16 @@ private:
         g.drawText(processor.spec.primaryRole.toUpperCase(), juce::Rectangle<float>(500.0f, 30.0f, 560.0f, 46.0f),
                    juce::Justification::centred, false);
 
-        const auto bar = juce::Rectangle<float>(1090.0f, 26.0f, 360.0f, 54.0f);
+        const auto bar = juce::Rectangle<float>(972.0f, 26.0f, 298.0f, 54.0f);
         g.setColour(juce::Colour(0xff151a21));
         g.fillRoundedRectangle(bar, 9.0f);
         g.setColour(juce::Colour(0xff2b313b));
         g.drawRoundedRectangle(bar.reduced(0.6f), 9.0f, 1.2f);
-        g.drawVerticalLine(1140, 27.0f, 79.0f);
-        g.drawVerticalLine(1400, 27.0f, 79.0f);
+        g.drawVerticalLine(1012, 27.0f, 79.0f);
+        g.drawVerticalLine(1226, 27.0f, 79.0f);
         g.setColour(textMain);
         g.setFont(uiFont(22.0f));
-        g.drawFittedText(shownPreset, juce::Rectangle<int>(1146, 26, 248, 54), juce::Justification::centred, 1, 0.8f);
+        g.drawFittedText(shownPreset, juce::Rectangle<int>(1016, 26, 210, 54), juce::Justification::centred, 1, 0.8f);
     }
 
     void drawSection(juce::Graphics& g, const Section& section)
@@ -932,12 +1012,14 @@ private:
         const auto bar = juce::Rectangle<float>(1426.0f, 658.0f, 36.0f, 180.0f);
         g.setColour(juce::Colour(0xff0a0c10));
         g.fillRoundedRectangle(bar, 5.0f);
-        const auto amount = juce::jlimit(0.0f, 1.0f, shownReduction / 20.0f);
+        const auto reportsReduction = processor.spec.isAnalog() || processor.spec.id == "D04";
+        const auto amount = reportsReduction ? juce::jlimit(0.0f, 1.0f, -shownReduction / 20.0f) : 0.0f;
         g.setColour(green);
         g.fillRoundedRectangle(bar.withHeight(bar.getHeight() * amount).reduced(4.0f, 4.0f), 3.0f);
         g.setColour(textMain);
         g.setFont(uiFont(16.0f));
-        g.drawText(juce::String(shownReduction, 1) + " dB", juce::Rectangle<float>(1396.0f, 848.0f, 123.0f, 22.0f),
+        g.drawText(reportsReduction ? juce::String(shownReduction, 1) + " dB" : juce::String("n/a"),
+                   juce::Rectangle<float>(1396.0f, 848.0f, 123.0f, 22.0f),
                    juce::Justification::centred, false);
     }
 
@@ -974,6 +1056,7 @@ private:
     std::map<juce::String, int> slotFor;
     juce::StringArray steppedFamilies;
     juce::String shownPreset;
+    juce::TextButton abButton { "A/B" }, undoButton { "UNDO" }, redoButton { "REDO" };
     float shownReduction = 0.0f, meterLevel = -90.0f;
 };
 

@@ -463,7 +463,7 @@ public:
             for (auto x = r.getX(); x <= r.getRight(); x += 3.0f)
             {
                 const auto f = frequencyForX(r, x);
-                shape.lineTo(x, yForDb(r, toDb(response(s, true).magnitude(displayRate, f)), dbRange(), -dbRange()));
+                shape.lineTo(x, yForDb(r, toDb(response(s, true).magnitude(displayRate(), f)), dbRange(), -dbRange()));
             }
             shape.lineTo(r.getRight(), zero);
             shape.closeSubPath();
@@ -481,8 +481,8 @@ public:
             for (int s = 1; s <= slots; ++s)
             {
                 if (! active(s)) continue;
-                set *= response(s, false).magnitude(displayRate, f);
-                live *= response(s, true).magnitude(displayRate, f);
+                set *= response(s, false).magnitude(displayRate(), f);
+                live *= response(s, true).magnitude(displayRate(), f);
             }
             const auto ySet = yForDb(r, toDb(set), dbRange(), -dbRange());
             const auto yLive = yForDb(r, toDb(live), dbRange(), -dbRange());
@@ -596,7 +596,12 @@ protected:
     }
 
 private:
-    static constexpr double displayRate = 96000.0;
+    /** The rate the engine runs at, so the drawn curve is the one that is heard. */
+    double displayRate() const
+    {
+        const auto sampleRate = processor.analysis.sampleRate.load();
+        return sampleRate > 8000.0 ? sampleRate : 48000.0;
+    }
 
     [[nodiscard]] float dbRange() const { return flux ? 24.0f : 18.0f; }
     [[nodiscard]] const char* verticalField() const { return flux ? "range" : "gain"; }
@@ -622,20 +627,20 @@ private:
         {
             // FLUX sits flat until the music pushes it; "set" shows its reach.
             const auto reach = live ? activity : static_cast<double>(raw(slotId("band", s, "range"), -4.0f));
-            return BandResponse::single(Response::peak(displayRate, f, q, reach));
+            return BandResponse::single(Response::peak(displayRate(), f, q, reach));
         }
         const auto slope = static_cast<double>(raw(slotId("band", s, "slope"), 24.0f));
         const auto gain = static_cast<double>(raw(slotId("band", s, "gain"))) + activity;
         switch (type(s))
         {
-            case 1: return BandResponse::single(Response::lowShelf(displayRate, f, gain));
-            case 2: return BandResponse::single(Response::highShelf(displayRate, f, gain));
-            case 3: return BandResponse::cut(true, displayRate, f, q, slope);
-            case 4: return BandResponse::cut(false, displayRate, f, q, slope);
-            case 5: return BandResponse::single(Response::notch(displayRate, f, q));
-            case 6: return BandResponse::single(Response::bandPass(displayRate, f, q));
-            case 7: return BandResponse::single(Response::peak(displayRate, f, q, gain * 0.5));
-            default: return BandResponse::single(Response::peak(displayRate, f, q, gain));
+            case 1: return BandResponse::single(Response::lowShelf(displayRate(), f, gain));
+            case 2: return BandResponse::single(Response::highShelf(displayRate(), f, gain));
+            case 3: return BandResponse::cut(true, displayRate(), f, q, slope);
+            case 4: return BandResponse::cut(false, displayRate(), f, q, slope);
+            case 5: return BandResponse::single(Response::notch(displayRate(), f, q));
+            case 6: return BandResponse::single(Response::bandPass(displayRate(), f, q));
+            case 7: return BandResponse::single(Response::peak(displayRate(), f, q, gain * 0.5));
+            default: return BandResponse::single(Response::peak(displayRate(), f, q, gain));
         }
     }
 
@@ -1169,6 +1174,13 @@ public:
         const auto r = plot();
         const auto top = 3.0f, bottom = -36.0f;
         paintDbGrid(g, r, top, bottom, 6.0f, false);
+
+        // The loudness the output really measures, BS.1770 short term.
+        const auto lufs = processor.getMeasuredLufs();
+        g.setColour(juce::Colours::white.withAlpha(0.85f));
+        g.setFont(14.0f);
+        g.drawText("LOUDNESS " + (lufs > -60.0f ? juce::String(lufs, 1) : juce::String("--")) + " LUFS",
+                   r.reduced(10.0f, 8.0f), juce::Justification::bottomLeft, false);
 
         const auto columns = static_cast<int>(history.size());
         if (columns > 1)

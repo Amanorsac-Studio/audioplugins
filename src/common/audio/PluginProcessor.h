@@ -61,6 +61,8 @@ public:
     }
     /** Gain reduction in dB (<= 0) for the compressor products, 0 elsewhere. */
     [[nodiscard]] float getGainReductionDb() const noexcept { return dsp.gainReductionDb(); }
+    /** Integrated-style short-term loudness of the limiter output, LUFS (BS.1770). */
+    [[nodiscard]] float getMeasuredLufs() const noexcept { return dsp.measuredLufs(); }
     /** What a dynamic band is doing right now, for the digital displays. */
     [[nodiscard]] float getBandActivityDb(int index) const noexcept { return dsp.bandActivityDb(index); }
     /** Audio before and after the engine, for the analysers. */
