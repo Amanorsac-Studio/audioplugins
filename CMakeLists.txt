@@ -78,6 +78,11 @@ function(amanorsac_add_plugin plugin_id)
     if(backdrop_png)
         list(APPEND backdrop_assets ${backdrop_png})
     endif()
+    if(plugin_id MATCHES "^A[0-9][0-9]$")
+        list(APPEND backdrop_assets
+            assets/skins/analog/KENTE_BRONZE_TEXTURE.png
+            assets/skins/analog/BLACK_BRASS_KNOB_CAP.png)
+    endif()
 
     set(factory_bank "")
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/presets/factory/${plugin_id}_factory.json")
@@ -146,6 +151,7 @@ function(amanorsac_add_plugin plugin_id)
         src/common/ui/DigitalDisplays.h
         src/common/audio/AnalysisTap.h
         src/common/ui/AnalogChassis.h
+        src/common/ui/AnalogWorkbench.h
         src/common/ui/HeritageEditor.cpp
         src/common/ui/HeritageEditor.h
         src/common/ui/AnalogProductEditor.cpp
@@ -465,6 +471,12 @@ if(BUILD_TESTING)
     target_link_libraries(Amanorsac${render_id}EditorRender PRIVATE
         Amanorsac${render_id}
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    if(render_id MATCHES "^A")
+      add_test(NAME Amanorsac.${render_id}.EditorLayout
+          COMMAND Amanorsac${render_id}EditorRender
+          "${CMAKE_CURRENT_BINARY_DIR}/ui-checks/${render_id}.png" 1008)
+      set_tests_properties(Amanorsac.${render_id}.EditorLayout PROPERTIES LABELS "analog-ui")
+    endif()
   endforeach()
 
   # The rack renders from its own generated spec directory.
@@ -516,6 +528,8 @@ juce_add_binary_data(AmanorsacR01Assets
             assets/fonts/EdenMillsBold.otf
             assets/fonts/EdenMillsRegular.otf
             ${rack_backdrops}
+            assets/skins/analog/KENTE_BRONZE_TEXTURE.png
+            assets/skins/analog/BLACK_BRASS_KNOB_CAP.png
             ${rack_factory_banks})
 target_sources(AmanorsacR01 PRIVATE
     src/rack/RackProcessor.cpp src/rack/RackProcessor.h src/rack/RackEditor.cpp src/rack/RackEditor.h

@@ -41,6 +41,62 @@ int main(int argc, char** argv)
     }
     editor->resized();
 
+    // Redesigned analog surfaces must retain every contract parameter and keep
+    // their interactive hit regions inside the faceplate, without overlaps.
+    std::function<bool(juce::Component&)> verifySurface = [&](juce::Component& component)
+    {
+        if (component.getProperties().contains("amanorsac.layoutVersion"))
+        {
+            if (static_cast<int>(component.getProperties()["amanorsac.layoutVersion"]) >= 3
+                && ! static_cast<bool>(component.getProperties()["amanorsac.kenteAssetLoaded"]))
+            {
+                std::cerr << "Embedded Kente backdrop did not load\n";
+                return false;
+            }
+            juce::StringArray bound;
+            std::vector<juce::Component*> interactive;
+            for (auto* child : component.getChildren())
+            {
+                if (! child->getProperties().contains("amanorsac.parameterId")) continue;
+                bound.addIfNotAlreadyThere(child->getProperties()["amanorsac.parameterId"].toString());
+                if (auto* knob = dynamic_cast<juce::Slider*>(child))
+                {
+                    const auto id = child->getProperties()["amanorsac.parameterId"].toString();
+                    const auto* value = processor.state.getRawParameterValue(id);
+                    if (value == nullptr || std::abs(knob->getValue() - value->load())
+                                              > juce::jmax(0.001, std::abs(knob->getValue()) * 0.0001))
+                    {
+                        std::cerr << "Knob does not follow parameter: " << id << '\n';
+                        return false;
+                    }
+                }
+                if (! component.getLocalBounds().contains(child->getBounds()))
+                {
+                    std::cerr << "Control outside faceplate: " << child->getTitle() << '\n';
+                    return false;
+                }
+                for (auto* previous : interactive)
+                    if (child->getBounds().intersects(previous->getBounds()))
+                    {
+                        std::cerr << "Overlapping control hit areas: " << child->getTitle()
+                                  << " / " << previous->getTitle() << '\n';
+                        return false;
+                    }
+                interactive.push_back(child);
+            }
+            for (const auto& parameter : processor.spec.parameters)
+                if (! bound.contains(parameter.id))
+                {
+                    std::cerr << "Missing analog control: " << parameter.id << '\n';
+                    return false;
+                }
+            std::cout << "Verified " << bound.size() << " parameter bindings and control bounds\n";
+        }
+        for (auto* child : component.getChildren()) if (! verifySurface(*child)) return false;
+        return true;
+    };
+    if (! verifySurface(*editor)) return 3;
+
     // A digital window shows live analysis, so play something through it
     // first: shaped noise with a moving level and a few tones, like music.
     if (auto* digital = dynamic_cast<amanorsac::DigitalChassis*>(editor.get()))

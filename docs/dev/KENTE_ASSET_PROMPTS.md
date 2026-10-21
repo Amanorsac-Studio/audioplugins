@@ -1,0 +1,19 @@
+# Kente production asset prompts
+
+October 11, 2026. Generated with the built-in imagegen tool. Reference inputs were the user-approved Heritage EQ concept and the user's supplied Kente textile photograph. The prompts below are the exact production requests.
+
+## Background material
+
+Output: `assets/skins/analog/KENTE_BRONZE_TEXTURE.png`. Opaque background.
+
+> Asset type: production raster BACKGROUND TEXTURE ONLY for the approved AMANORSAC analog audio plugin skin. Image 1 is the approved appearance reference. Image 2 is the Kente textile motif reference. Generate one clean flat rectangular 8:5 landscape 1440x900 background texture suitable for placing real native UI controls on top in code. Absolutely NO controls, NO knobs, NO labels, NO logos, NO text, NO readouts, NO meters, NO buttons, NO panel outlines, NO frames, NO screws, NO UI elements, NO shadows of removed controls. Only one continuous uninterrupted background surface across the entire canvas. Preserve the approved skin's Kente geometry and warm dark bronze/amber and charcoal tint, subtle woven texture integrated under a dark satin metal/glass finish. Kente stepped blocks, striped interleaved rectangles and geometric woven bands from image 2, repeat in a coherent medium-scale tiling with about 4 broad pattern blocks across width and 3 down height. Color mostly smoky charcoal/espresso black, antique bronze and very dark umber, with barely visible muted burgundy/forest/midnight colors; no saturated yellow, blue, red, green or white. Pattern visible but low contrast and restrained exactly like the tint on the approved interface, allowing readable ivory UI text over it. Uniform even frontal lighting, gently warmer highlights, no dramatic vignette or perspective. Edge-to-edge filled texture, not a framed product photo. This is the empty backing material for the approved actual functioning interface; every knob, panel and label will be rendered separately in JUCE.
+
+The tool produced 1586 × 992 pixels. JUCE resamples it into the 1440 × 900 cached faceplate, then applies the production charcoal tint and translucent panels. The bitmap has no embedded UI elements.
+
+## Transparent knob cap
+
+Output: `assets/skins/analog/BLACK_BRASS_KNOB_CAP.png`. Transparent background requested and verified.
+
+> Production UI asset extraction/recreation from the approved analog plugin skin reference. Output exactly ONE isolated circular black and brass rotary KNOB CAP, straight front-on orthographic, on a genuinely transparent background. Match the black satin machined knobs visible in the reference: finely fluted black cylindrical skirt, very thin champagne brass outer rim, dark black radial brushed metal inset cap, fine subtle concentric machining rings, tiny upper-left metallic highlight, realistic shallow 3D depth. No silver bright center, no large white glare. No pointer/indicator at all: REMOVE the ivory needle because a functioning live pointer will be drawn in code. No value arc, no tick marks, no scale, no numbers, no lettering, no panel, no Kente pattern, no controls around it, no logo, no screws. Only the knob cap with perfectly circular silhouette and a minimal soft contact shadow, symmetrical front-facing shape. Tight square canvas, knob circle fills 94% of image width with minimal transparent padding, centered precisely. Crisp detailed professional sprite texture, subtle warm top-left studio lighting, realistic dark machined metal and brass like the approved reference. Do not include any stray UI elements or pointer; transparent outside the circle.
+
+The tool produced a 1254 × 1254 ARGB PNG. Corner alpha is zero; center alpha is 253. JUCE caches a 256 × 256 resampled copy for editor painting. Live pointer positions use the slider's normalized/skewed mapping, with ticks, scales, and arcs drawn separately.

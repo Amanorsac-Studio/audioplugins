@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amanorsac — Analog UI rework</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#16191b;color:#e8e4da;font:16px/1.5 system-ui,sans-serif}main{max-width:1480px;margin:auto;padding:32px}header{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-bottom:24px}h1{font-size:28px;margin:0}p{color:#a9adb0;margin:4px 0}nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}button{font:inherit;background:#292e31;border:1px solid #4a5257;color:#e8e4da;padding:10px 14px;border-radius:5px;cursor:pointer}button[aria-pressed=true]{background:#e1a453;color:#191b1d;border-color:#e1a453}button:focus-visible{outline:2px solid white;outline-offset:3px}figure{margin:0}img{width:100%;height:auto;display:block;border-radius:8px}figcaption{margin-top:16px;color:#a9adb0}label{display:flex;align-items:center;gap:8px;white-space:nowrap}.small img{max-width:1008px;margin:auto}@media(max-width:700px){main{padding:16px}header{display:block}label{margin-top:16px}}
+</style>
+</head>
+<body><main>
+<header><div><h1>Analog collection · Kente skin</h1><p>Approved bronze finish · October 11, 2026 · Actual editor renders</p></div><label><input id="size" type="checkbox"> Minimum window size</label></header>
+<nav aria-label="Choose a plugin"></nav>
+<figure><img id="preview" src="A01.png" alt="Heritage EQ redesigned editor"><figcaption id="caption"></figcaption></figure>
+</main>
+<script>
+const products=[['A01','Heritage EQ','Five aligned EQ bands and a consolidated options strip.'],['A02','Iron Pre','Transformer stage separated from tone and loading.'],['A03','Console One','Channel stage above the EQ; bypass relocated.'],['A04','Reelsat','Compact reel asset and aligned tape character controls.'],['A05','Valve Drive','Separated emphasis controls and a compact valve asset.'],['A06','Strike FET','Gain-reduction meter, primary controls, and ratio row.'],['A07','Lumen Opto','Primary gain controls above response, tube color, and linking.'],['A08','Busforge VCA','Dedicated ratio, knee, release, and link strip.'],['A09','Silk Passive EQ','Independent low, mid, and high sections.'],['A10','Plate Four','Compact plate asset and two aligned control rows.']];
+let selected=0;const nav=document.querySelector('nav'),preview=document.querySelector('#preview'),caption=document.querySelector('#caption'),size=document.querySelector('#size');
+function show(index){selected=index;const [id,name,note]=products[index];preview.src=id+(size.checked?'-small':'')+'.png';preview.alt=name+' redesigned editor';caption.textContent=id+' / '+name+' — '+note;document.querySelector('figure').classList.toggle('small',size.checked);[...nav.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));}
+products.forEach(([id,name],index)=>{const button=document.createElement('button');button.textContent=id+' '+name;button.onclick=()=>show(index);nav.append(button);});size.onchange=()=>show(selected);show(0);
+</script></body></html>

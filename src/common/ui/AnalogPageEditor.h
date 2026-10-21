@@ -6,7 +6,7 @@
 
 namespace amanorsac
 {
-/** Shared faceplate for the A03-A10 analog products.
+/** Shared faceplate for the A02-A10 analog products.
 
     The chassis, chrome and control widgets come from the analog design system;
     the layout is derived from each product's own parameter contract, so every
@@ -22,7 +22,7 @@ public:
     /** The faceplate on its own, for a host that supplies its own frame: the
         rack embeds this and scales it into a module bay. */
     static std::unique_ptr<juce::Component> createSurface(ProductHost);
-    /** Each product's backdrop has its own size, so the caller asks. */
+    /** Native faceplates share one canvas, also used by rack embedding. */
     static juce::Rectangle<float> surfaceSize(const juce::String& productId);
 
     void paint(juce::Graphics&) override;

@@ -37,6 +37,24 @@ const juce::Colour cAmber { 0xfff0a030 };
 const juce::Colour cGreen { 0xff4bd24f };
 const juce::Colour cRed { 0xffc9382c };
 
+inline bool hasKenteFinish(const juce::Component& component)
+{
+    return static_cast<bool>(component.getProperties()["amanorsac.kenteFinish"]);
+}
+
+inline const juce::Image& kenteKnobImage()
+{
+    static const auto image = []
+    {
+        int bytes = 0;
+        if (const auto* data = AmanorsacBinaryData::getNamedResource("BLACK_BRASS_KNOB_CAP_png", bytes))
+            return juce::ImageFileFormat::loadFrom(data, static_cast<size_t>(bytes))
+                .rescaled(256, 256, juce::Graphics::highResamplingQuality);
+        return juce::Image();
+    }();
+    return image;
+}
+
 inline juce::Point<float> polar(juce::Point<float> centre, float degrees, float radius)
 {
     const auto radians = (degrees - 90.0f) * juce::MathConstants<float>::pi / 180.0f;
@@ -229,7 +247,7 @@ public:
         }
         g.setColour(juce::Colours::white.withAlpha(0.05f));
         g.drawLine(area.getX() + 6.0f, area.getY() + 1.0f, area.getRight() - 6.0f, area.getY() + 1.0f, 1.0f);
-        g.setColour(juce::Colour(0xff0b0a09));
+        g.setColour(hasKenteFinish(*this) ? cGold.withAlpha(over ? 0.8f : 0.45f) : juce::Colour(0xff0b0a09));
         g.drawRoundedRectangle(area, 7.0f, 1.0f);
 
         const auto ink = juce::Colour(0xffcfc6ad).withAlpha(available ? 1.0f : 0.35f);
@@ -326,7 +344,7 @@ public:
             g.setColour(down ? juce::Colours::black.withAlpha(0.28f) : juce::Colours::white.withAlpha(0.05f));
             g.fillPath(shape);
         }
-        g.setColour(juce::Colour(0xff0b0a09));
+        g.setColour(hasKenteFinish(*this) ? cGold.withAlpha(over ? 0.8f : 0.45f) : juce::Colour(0xff0b0a09));
         g.strokePath(shape, juce::PathStrokeType(1.0f));
 
         juce::Path chevron;
@@ -362,7 +380,8 @@ public:
                                    juce::Colours::transparentBlack, 0.0f, area.getY() + 8.0f, false);
         g.setGradientFill(inset);
         g.fillRect(area.withHeight(8.0f));
-        g.setColour(over ? juce::Colour(0xff3a3631) : juce::Colour(0xff2a2723));
+        g.setColour(hasKenteFinish(*this) ? cGold.withAlpha(over ? 0.8f : 0.45f)
+                                        : over ? juce::Colour(0xff3a3631) : juce::Colour(0xff2a2723));
         g.drawRect(area, 1.0f);
 
         if (status.isNotEmpty())
@@ -476,8 +495,8 @@ public:
     {
         const auto centre = getLocalBounds().toFloat().getCentre();
         const auto radius = diameter * 0.5f;
-        const auto proportion = getRange().getLength() > 0.0
-            ? static_cast<float>((getValue() - getMinimum()) / getRange().getLength()) : 0.0f;
+        const auto warm = hasKenteFinish(*this);
+        const auto proportion = static_cast<float>(valueToProportionOfLength(getValue()));
         const auto angle = startDegrees + sweepDegrees * proportion;
 
         // printed tick ring
@@ -514,7 +533,7 @@ public:
             track.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f,
                                 juce::degreesToRadians(startDegrees),
                                 juce::degreesToRadians(startDegrees + sweepDegrees), true);
-            g.setColour(arc.withAlpha(0.35f));
+            g.setColour(arc.withAlpha(warm ? 0.23f : 0.35f));
             g.strokePath(track, juce::PathStrokeType(2.0f));
 
             const auto from = bipolar ? 0.0f : startDegrees;
@@ -524,6 +543,12 @@ public:
                 value.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f,
                                     juce::degreesToRadians(juce::jmin(from, angle)),
                                     juce::degreesToRadians(juce::jmax(from, angle)), true);
+                if (warm)
+                {
+                    g.setColour(arc.withAlpha(0.12f));
+                    g.strokePath(value, juce::PathStrokeType(6.0f, juce::PathStrokeType::curved,
+                                                            juce::PathStrokeType::rounded));
+                }
                 g.setColour(arc);
                 g.strokePath(value, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved,
                                                         juce::PathStrokeType::rounded));
@@ -538,10 +563,25 @@ public:
             g.fillEllipse(body.expanded(radius * 0.05f * static_cast<float>(i))
                               .translated(0.0f, radius * 0.05f * static_cast<float>(i)));
         }
-        juce::ColourGradient ring(juce::Colour(0xff3a3834), centre.x - radius * 0.5f, centre.y - radius * 0.7f,
-                                  juce::Colour(0xff0b0a09), centre.x + radius * 0.6f, centre.y + radius * 0.8f, true);
+        const auto capArea = body.reduced(radius * 0.19f);
+        if (warm && kenteKnobImage().isValid())
+        {
+            g.setOpacity(1.0f);
+            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+            g.drawImage(kenteKnobImage(), body.expanded(radius * 0.065f), juce::RectanglePlacement::stretchToFit);
+        }
+        else
+        {
+        juce::ColourGradient ring(juce::Colour(warm ? 0xffd1b370 : 0xff6a7175), centre.x - radius * 0.5f, centre.y - radius * 0.7f,
+                                  juce::Colour(warm ? 0xff47341b : 0xff171b1e), centre.x + radius * 0.6f, centre.y + radius * 0.8f, false);
         g.setGradientFill(ring);
         g.fillEllipse(body);
+        if (warm)
+        {
+            juce::ColourGradient skirt(juce::Colour(0xff292723), centre.x - radius * 0.5f, centre.y - radius,
+                                      juce::Colour(0xff080807), centre.x + radius * 0.5f, centre.y + radius, false);
+            g.setGradientFill(skirt); g.fillEllipse(body.reduced(radius * 0.055f));
+        }
 
         for (int i = 0; i < 40; ++i)
         {
@@ -553,23 +593,23 @@ public:
                        radius * 0.05f);
         }
 
-        const auto capArea = body.reduced(radius * 0.28f);
-        juce::ColourGradient dome(cap.brighter(0.55f), capArea.getCentreX() - capArea.getWidth() * 0.15f,
-                                  capArea.getY(), cap.darker(0.62f), capArea.getCentreX(),
-                                  capArea.getBottom(), true);
+        juce::ColourGradient dome(cap.brighter(0.25f), capArea.getCentreX() - capArea.getWidth() * 0.15f,
+                                  capArea.getY(), cap.darker(0.38f), capArea.getCentreX(),
+                                  capArea.getBottom(), false);
         g.setGradientFill(dome);
         g.fillEllipse(capArea);
         g.setColour(juce::Colours::black.withAlpha(0.40f));
         g.drawEllipse(capArea, radius * 0.05f);
         g.setColour(juce::Colours::white.withAlpha(0.18f));
         g.drawEllipse(capArea.reduced(radius * 0.06f).translated(0.0f, -radius * 0.04f), radius * 0.035f);
+        }
 
         const auto tip = polar(centre, angle, radius * 0.84f);
-        const auto tail = polar(centre, angle, radius * 0.30f);
+        const auto tail = polar(centre, angle, radius * (warm ? 0.12f : 0.30f));
         g.setColour(juce::Colours::black.withAlpha(0.5f));
         g.drawLine({ tail.translated(0.0f, 1.5f), tip.translated(0.0f, 1.5f) }, radius * 0.10f);
         g.setColour(juce::Colour(0xfff4efe2));
-        g.drawLine({ tail, tip }, radius * 0.075f);
+        g.drawLine({ tail, tip }, radius * (warm ? 0.065f : 0.075f));
 
         if (isMouseOverOrDragging())
         {
@@ -617,14 +657,15 @@ public:
     {
         const auto area = getLocalBounds().toFloat().reduced(0.5f);
         const auto on = isOn && isOn();
+        const auto warm = hasKenteFinish(*this);
         shownOn = on;
 
         if (on)
         {
-            g.setColour(lit.withAlpha(0.45f));
+            g.setColour(lit.withAlpha(warm ? 0.15f : 0.45f));
             g.fillRoundedRectangle(area.expanded(3.0f), 7.0f);
-            juce::ColourGradient face(lit.brighter(0.35f), area.getCentreX(), area.getY(),
-                                      lit.darker(0.25f), area.getCentreX(), area.getBottom(), false);
+            juce::ColourGradient face(lit.brighter(warm ? 0.25f : 0.35f), area.getCentreX(), area.getY(),
+                                      lit.darker(warm ? 0.12f : 0.25f), area.getCentreX(), area.getBottom(), false);
             g.setGradientFill(face);
         }
         else
@@ -637,7 +678,7 @@ public:
 
         g.setColour(juce::Colours::white.withAlpha(on ? 0.40f : 0.07f));
         g.drawLine(area.getX() + 5.0f, area.getY() + 1.0f, area.getRight() - 5.0f, area.getY() + 1.0f, 1.2f);
-        g.setColour(juce::Colours::black.withAlpha(0.75f));
+        g.setColour(warm ? cGold.withAlpha(on ? 0.9f : 0.5f) : juce::Colours::black.withAlpha(0.75f));
         g.drawRoundedRectangle(area, 5.0f, 1.0f);
         if (! on && isMouseOver())
         {
@@ -902,7 +943,7 @@ public:
         auto bounds = getLocalBounds().toFloat();
         g.setColour(juce::Colour(0xff0c0b0a));
         g.fillRoundedRectangle(bounds, 8.0f);
-        g.setColour(juce::Colour(0xff2a2320));
+        g.setColour(hasKenteFinish(*this) ? cGold.withAlpha(0.55f) : juce::Colour(0xff2a2320));
         g.drawRoundedRectangle(bounds.reduced(0.5f), 8.0f, 1.0f);
 
         static const std::array<const char*, 9> scale { "+18", "+12", "+6", "0", "-6", "-12", "-18", "-30", "-60" };
@@ -920,8 +961,8 @@ public:
                        juce::Justification::centred, false);
         }
 
-        drawLadder(g, juce::Rectangle<float>(bounds.getX() + 14.0f, ladderTop, 20.0f, ladderHeight), shownL, useAccent ? &accent : nullptr);
-        drawLadder(g, juce::Rectangle<float>(bounds.getRight() - 34.0f, ladderTop, 20.0f, ladderHeight), shownR, useAccent ? &accent : nullptr);
+        drawLadder(g, juce::Rectangle<float>(bounds.getX() + 14.0f, ladderTop, 20.0f, ladderHeight), shownL, useAccent ? &accent : nullptr, hasKenteFinish(*this));
+        drawLadder(g, juce::Rectangle<float>(bounds.getRight() - 34.0f, ladderTop, 20.0f, ladderHeight), shownR, useAccent ? &accent : nullptr, hasKenteFinish(*this));
 
         g.setColour(juce::Colour(0xffddd6c2));
         g.setFont(labelFont(15.0f, true, 0.95f));
@@ -935,7 +976,7 @@ public:
 
 private:
     static void drawLadder(juce::Graphics& g, juce::Rectangle<float> column, float level,
-                           const juce::Colour* accent = nullptr)
+                           const juce::Colour* accent = nullptr, bool warm = false)
     {
         const int segments = accent != nullptr ? 26 : 14;
         const auto gap = accent != nullptr ? 3.0f : 5.0f;
@@ -945,7 +986,7 @@ private:
             const auto fromTop = static_cast<float>(i) / static_cast<float>(segments - 1);
             const auto lit = level >= 1.0f - fromTop;
             const auto colour = accent != nullptr
-                ? accent->interpolatedWith(juce::Colour(0xffb9b4d8), juce::jlimit(0.0f, 1.0f, (fromTop - 0.25f) * 1.2f))
+                ? accent->interpolatedWith(juce::Colour(warm ? 0xffffdc85 : 0xffb9b4d8), juce::jlimit(0.0f, 1.0f, (fromTop - 0.25f) * 1.2f))
                 : i < 2 ? juce::Colour(0xffe03a25)
                 : i < 5 ? juce::Colour(0xfff2b030)
                         : juce::Colour(0xff37d63a);
