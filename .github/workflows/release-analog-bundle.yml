@@ -24,6 +24,9 @@ concurrency:
 env:
   ANALOG_IDS: "A01 A02 A03 A04 A05 A06 A07 A08 A09 A10"
 
+permissions:
+  contents: write
+
 jobs:
   # ------------------------------------------------------------------ Windows
   windows:
@@ -74,7 +77,16 @@ jobs:
       # Windows signing is still outstanding: there is no Authenticode
       # certificate in the organisation secrets, so this installer is unsigned
       # and SmartScreen will warn. That is company P0 number 3 in the launch audit.
+      - name: Publish to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "Installers built from this tag by the release workflow." --verify-tag || true
+          gh release upload "$GITHUB_REF_NAME" dist/*.exe dist/*.sha256 --clobber
+
       - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           name: analog-bundle-windows
           path: |
@@ -236,7 +248,16 @@ jobs:
           spctl --assess -vv --type install "$PKG"
           shasum -a 256 "$PKG" | sed 's|dist/||' > "$PKG.sha256"
 
+      - name: Publish to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "Installers built from this tag by the release workflow." --verify-tag || true
+          gh release upload "$GITHUB_REF_NAME" dist/*.pkg dist/*.sha256 --clobber
+
       - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           name: analog-bundle-macos
           path: |
