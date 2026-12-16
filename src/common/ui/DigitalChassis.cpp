@@ -428,7 +428,7 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        g.fillAll(juce::Colour(0xff0a0c10));
+        paintBackdrop(g);
         drawHeader(g);
         for (const auto& section : sections) drawSection(g, section);
         drawOutput(g);
@@ -832,12 +832,49 @@ private:
     }
 
     // ------------------------------------------------------------------ drawing
+
+    /** Dark backdrop with soft colour light behind the glass, so translucent panels have something to refract. */
+    void paintBackdrop(juce::Graphics& g)
+    {
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0d1118), 0.0f, 0.0f,
+                                               juce::Colour(0xff07090d), canvasWidth * 0.6f, canvasHeight, false));
+        g.fillAll();
+        const auto glow = [&g](float x, float y, float radius, juce::Colour c)
+        {
+            g.setGradientFill(juce::ColourGradient(c.withAlpha(0.22f), x, y, c.withAlpha(0.0f), x + radius, y + radius, true));
+            g.fillEllipse(x - radius, y - radius, radius * 2.0f, radius * 2.0f);
+        };
+        glow(260.0f, 140.0f, 420.0f, blue);
+        glow(1100.0f, 620.0f, 460.0f, purple);
+        glow(1500.0f, 120.0f, 300.0f, green);
+    }
+
+    /** Liquid-glass panel: translucent tinted fill, specular top sheen, bright lit rim and a soft inner shadow. */
+    void drawGlass(juce::Graphics& g, juce::Rectangle<float> r, float radius, juce::Colour tint, float strength = 1.0f) const
+    {
+        g.setColour(juce::Colours::black.withAlpha(0.35f));
+        g.fillRoundedRectangle(r.translated(0.0f, 3.0f), radius);
+
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff161c26).withAlpha(0.78f), r.getX(), r.getY(),
+                                               juce::Colour(0xff0b0e14).withAlpha(0.7f), r.getX(), r.getBottom(), false));
+        g.fillRoundedRectangle(r, radius);
+
+        g.setGradientFill(juce::ColourGradient(tint.withAlpha(0.20f * strength), r.getX(), r.getY(),
+                                               tint.withAlpha(0.0f), r.getCentreX(), r.getBottom(), false));
+        g.fillRoundedRectangle(r, radius);
+
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.16f * strength), r.getX(), r.getY(),
+                                               juce::Colours::white.withAlpha(0.0f), r.getX(), r.getY() + std::min(r.getHeight() * 0.42f, 90.0f), false));
+        g.fillRoundedRectangle(r.reduced(1.0f).withHeight(std::min(r.getHeight() * 0.42f, 90.0f)), radius);
+
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.38f), r.getX(), r.getY(),
+                                               tint.withAlpha(0.10f), r.getRight(), r.getBottom(), false));
+        g.drawRoundedRectangle(r.reduced(0.6f), radius, 1.3f);
+    }
+
     void drawHeader(juce::Graphics& g)
     {
-        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff151a22), 0.0f, 0.0f, juce::Colour(0xff0c0f14), 0.0f, 100.0f, false));
-        g.fillRect(0.0f, 0.0f, canvasWidth, 100.0f);
-        g.setColour(juce::Colour(0xff1c2129));
-        g.drawHorizontalLine(100, 0.0f, canvasWidth);
+        drawGlass(g, juce::Rectangle<float>(12.0f, 8.0f, canvasWidth - 24.0f, 84.0f), 16.0f, blue, 0.6f);
 
         const auto name = processor.spec.displayName.toUpperCase();
         const auto space = name.lastIndexOfChar(' ');
@@ -865,10 +902,8 @@ private:
                    juce::Justification::centred, false);
 
         const auto bar = juce::Rectangle<float>(972.0f, 26.0f, 298.0f, 54.0f);
-        g.setColour(juce::Colour(0xff151a21));
-        g.fillRoundedRectangle(bar, 9.0f);
-        g.setColour(juce::Colour(0xff2b313b));
-        g.drawRoundedRectangle(bar.reduced(0.6f), 9.0f, 1.2f);
+        drawGlass(g, bar, 12.0f, blue, 0.8f);
+        g.setColour(juce::Colours::white.withAlpha(0.14f));
         g.drawVerticalLine(1012, 27.0f, 79.0f);
         g.drawVerticalLine(1226, 27.0f, 79.0f);
         g.setColour(textMain);
@@ -882,17 +917,15 @@ private:
         const auto on = section.power == nullptr || section.power->getToggleState();
         const auto accent = section.accent;
 
-        g.setColour(juce::Colour(0xff10131a));
-        g.fillRoundedRectangle(r, 10.0f);
-        g.setGradientFill(juce::ColourGradient(accent.withAlpha(on ? 0.30f : 0.08f), r.getX(), r.getY(),
-                                               accent.withAlpha(0.0f), r.getX(), r.getY() + 230.0f, false));
-        g.fillRoundedRectangle(r, 10.0f);
+        drawGlass(g, r, 14.0f, accent, on ? 1.0f : 0.35f);
 
         const auto body = r.withTrimmedTop(panelHeader).reduced(6.0f, 0.0f).withTrimmedBottom(6.0f);
-        g.setColour(juce::Colour(0xff0c0f14).withAlpha(0.8f));
-        g.fillRoundedRectangle(body, 8.0f);
-        g.setColour(accent.withAlpha(on ? 0.5f : 0.18f));
-        g.drawRoundedRectangle(r.reduced(0.6f), 10.0f, 1.4f);
+        g.setColour(juce::Colour(0xff06080c).withAlpha(0.42f));
+        g.fillRoundedRectangle(body, 10.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.06f));
+        g.drawRoundedRectangle(body.reduced(0.5f), 10.0f, 1.0f);
+        g.setColour(accent.withAlpha(on ? 0.55f : 0.18f));
+        g.drawRoundedRectangle(r.reduced(1.2f), 14.0f, 1.2f);
 
         const auto header = r.withHeight(panelHeader);
         const auto stepped = section.slotUp != nullptr;
@@ -978,10 +1011,7 @@ private:
     void drawOutput(juce::Graphics& g)
     {
         const auto r = juce::Rectangle<float>(1396.0f, meterTop, 123.0f, meterHeight);
-        g.setColour(juce::Colour(0xff10131a));
-        g.fillRoundedRectangle(r, 10.0f);
-        g.setColour(juce::Colour(0xff1f242d));
-        g.drawRoundedRectangle(r.reduced(0.6f), 10.0f, 1.2f);
+        drawGlass(g, r, 14.0f, green, 0.7f);
 
         g.setColour(textMain);
         g.setFont(uiFont(22.0f, false, 0.05f));
@@ -1025,10 +1055,7 @@ private:
 
     void drawFooter(juce::Graphics& g)
     {
-        g.setColour(juce::Colour(0xff0c0f14));
-        g.fillRect(0.0f, 928.0f, canvasWidth, 96.0f);
-        g.setColour(juce::Colour(0xff1c2129));
-        g.drawHorizontalLine(928, 0.0f, canvasWidth);
+        drawGlass(g, juce::Rectangle<float>(12.0f, 934.0f, canvasWidth - 24.0f, 78.0f), 16.0f, purple, 0.5f);
 
         g.setColour(textDim);
         g.setFont(uiFont(15.0f, false, 0.42f));
